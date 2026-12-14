@@ -32,6 +32,7 @@ local state = {
     spawnDelay = 2,
     autoRideGo = false,
     autoRideMove = false,
+    isAutoMoving = false,
     rideSpeed = 35,
     walkSpeed = 16,
     jumpPower = 50,
@@ -1027,7 +1028,7 @@ track(RunService.Stepped:Connect(function()
                 for _, part in ipairs(veh:GetDescendants()) do
                     if part:IsA("BasePart") and part.CanCollide then
                         local lname = string.lower(part.Name)
-                        if state.fly or state.autoRideMove or (not lname:find("wheel") and not lname:find("tire") and not lname:find("ban")) then
+                        if state.fly or state.isAutoMoving or (not lname:find("wheel") and not lname:find("tire") and not lname:find("ban")) then
                             part.CanCollide = false
                         end
                     end
@@ -1167,6 +1168,7 @@ local function moveToTargetSmooth(targetPart)
     bg.CFrame = seat.CFrame
     bg.Parent = seat
 
+    state.isAutoMoving = true
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
@@ -1186,11 +1188,10 @@ local function moveToTargetSmooth(targetPart)
         RunService.Heartbeat:Wait()
         local targetPos = targetPart.Position
         local horizDist = Vector2.new(targetPos.X - seat.Position.X, targetPos.Z - seat.Position.Z).Magnitude
-        local cruiseY = (horizDist > 22) and math.max(seat.Position.Y, targetPos.Y + 35) or (targetPos.Y + 5)
+        local cruiseY = (horizDist > 22) and math.max(seat.Position.Y, targetPos.Y + 35) or (targetPos.Y + 6)
         local dest = Vector3.new(targetPos.X, cruiseY, targetPos.Z)
 
         local diff = dest - seat.Position
-        local dist = diff.Magnitude
         if horizDist <= 10 and math.abs(seat.Position.Y - targetPos.Y) <= 12 then
             break
         end
@@ -1202,16 +1203,7 @@ local function moveToTargetSmooth(targetPart)
         bv.Velocity = diff.Unit * state.rideSpeed
     end
 
-    if stepConn then
-        stepConn:Disconnect()
-    end
-    bv:Destroy()
-    bg:Destroy()
-
-    setModelNoclip(vehicle, false)
-    setModelNoclip(char, false)
-
-    -- Pastikan posisi motor di atas permukaan jalan saat berhenti agar tidak tenggelam
+    -- Pastikan posisi motor aman di atas permukaan jalan sebelum BodyVelocity dilepas
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local exclude = { vehicle, char }
@@ -1221,11 +1213,27 @@ local function moveToTargetSmooth(targetPart)
     end
     params.FilterDescendantsInstances = exclude
 
-    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 25, 0), Vector3.new(0, -80, 0), params)
-    if hit and seat.Position.Y < hit.Position.Y + 4 then
-        local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
-        vehicle:PivotTo(CFrame.new(seat.Position.X, hit.Position.Y + 4.5, seat.Position.Z) * rot)
+    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -100, 0), params)
+    if hit then
+        local safeY = hit.Position.Y + 4.5
+        local deadline = os.clock() + 1.5
+        while state.running and seat.Position.Y < safeY and os.clock() < deadline do
+            bv.Velocity = Vector3.new(0, 20, 0)
+            RunService.Heartbeat:Wait()
+        end
     end
+
+    state.isAutoMoving = false
+    if stepConn then
+        stepConn:Disconnect()
+    end
+    setModelNoclip(vehicle, false)
+    setModelNoclip(char, false)
+    bv.Velocity = Vector3.zero
+    RunService.Stepped:Wait()
+
+    bv:Destroy()
+    bg:Destroy()
 
     for _, p in ipairs(vehicle:GetDescendants()) do
         if p:IsA("BasePart") then
