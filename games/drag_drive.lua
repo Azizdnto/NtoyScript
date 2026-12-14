@@ -1010,9 +1010,28 @@ end))
 
 track(RunService.Stepped:Connect(function()
     if state.running and state.noclip and LocalPlayer.Character then
-        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+        local char = LocalPlayer.Character
+        for _, part in ipairs(char:GetDescendants()) do
             if part:IsA("BasePart") and part.CanCollide then
                 part.CanCollide = false
+            end
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local seat = hum and hum.SeatPart
+        if seat then
+            local veh = seat:FindFirstAncestorOfClass("Model")
+            while veh and veh.Parent and veh.Parent:IsA("Model") do
+                veh = veh.Parent
+            end
+            if veh then
+                for _, part in ipairs(veh:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        local lname = string.lower(part.Name)
+                        if state.fly or state.autoRideMove or (not lname:find("wheel") and not lname:find("tire") and not lname:find("ban")) then
+                            part.CanCollide = false
+                        end
+                    end
+                end
             end
         end
     end
@@ -1165,10 +1184,14 @@ local function moveToTargetSmooth(targetPart)
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         RunService.Heartbeat:Wait()
-        local dest = targetPart.Position + Vector3.new(0, 5, 0)
+        local targetPos = targetPart.Position
+        local horizDist = Vector2.new(targetPos.X - seat.Position.X, targetPos.Z - seat.Position.Z).Magnitude
+        local cruiseY = (horizDist > 22) and math.max(seat.Position.Y, targetPos.Y + 35) or (targetPos.Y + 5)
+        local dest = Vector3.new(targetPos.X, cruiseY, targetPos.Z)
+
         local diff = dest - seat.Position
         local dist = diff.Magnitude
-        if dist <= 10 then
+        if horizDist <= 10 and math.abs(seat.Position.Y - targetPos.Y) <= 12 then
             break
         end
 
