@@ -32,7 +32,7 @@ local state = {
     spawnDelay = 2,
     autoRideGo = false,
     autoRideMove = false,
-    rideSpeed = 70,
+    rideSpeed = 35,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -721,7 +721,7 @@ createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gera
     state.autoRideMove = v
 end)
 
-createSlider(farmPage, "Auto Move Speed (Studs/s)", 30, 180, state.rideSpeed, function(v)
+createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 120, state.rideSpeed, function(v)
     state.rideSpeed = v
 end)
 
@@ -1211,6 +1211,52 @@ if taxiEvent and taxiEvent:IsA("RemoteEvent") then
     end))
 end
 
+local function findNearestVehicleSeat(maxDist)
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+
+    local bestSeat, bestDist = nil, maxDist or 45
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("VehicleSeat") and not obj.Occupant then
+            local d = (obj.Position - root.Position).Magnitude
+            if d < bestDist then
+                bestDist = d
+                bestSeat = obj
+            end
+        end
+    end
+    return bestSeat
+end
+
+local function ensureSeatedOnMotor()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root then return false end
+    if hum.SeatPart then return true end
+
+    local seat = findNearestVehicleSeat(45)
+    if not seat then
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Spawn motor (" .. state.motorName .. ")..."
+        end
+        pcall(spawnMotor)
+        task.wait(1.2)
+        seat = findNearestVehicleSeat(55)
+    end
+
+    if seat and not hum.SeatPart then
+        root.CFrame = seat.CFrame + Vector3.new(0, 2, 0)
+        task.wait(0.15)
+        pcall(function()
+            seat:Sit(hum)
+        end)
+        task.wait(0.4)
+    end
+    return hum.SeatPart ~= nil
+end
+
 task.spawn(function()
     while state.running do
         if state.autoRideGo then
@@ -1222,6 +1268,9 @@ task.spawn(function()
                     selectRideGoJob()
                     task.wait(0.8)
                 end
+
+                -- 1b. Pastikan spawn & duduk di motor saat RideGO aktif
+                ensureSeatedOnMotor()
 
                 -- 2. Cek aplikasi RideGO & tutup popup / AckTripComplete
                 local app = getRideGoApp()
