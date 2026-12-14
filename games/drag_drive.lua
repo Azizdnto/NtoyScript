@@ -1191,7 +1191,8 @@ local function moveToTargetSmooth(targetPart)
         local dest = Vector3.new(targetPos.X, targetPos.Y + 3, targetPos.Z)
 
         local diff = dest - seat.Position
-        if horizDist <= 10 and math.abs(seat.Position.Y - targetPos.Y) <= 10 then
+        local dist = diff.Magnitude
+        if horizDist <= 6 and math.abs(seat.Position.Y - targetPos.Y) <= 8 then
             break
         end
 
@@ -1199,10 +1200,12 @@ local function moveToTargetSmooth(targetPart)
         if flatDir.Magnitude > 0.1 then
             bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + flatDir.Unit)
         end
-        bv.Velocity = diff.Unit * state.rideSpeed
+        local moveSpeed = math.clamp(dist * 2, 10, state.rideSpeed)
+        bv.Velocity = diff.Unit * moveSpeed
     end
 
-    -- Pastikan posisi motor aman di atas permukaan jalan sebelum BodyVelocity dilepas
+    -- Perlambat & ratakan motor di atas permukaan jalan sebelum melepas fisika
+    bv.Velocity = Vector3.zero
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local exclude = { vehicle, char }
@@ -1214,22 +1217,32 @@ local function moveToTargetSmooth(targetPart)
 
     local hit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -100, 0), params)
     if hit then
-        local safeY = hit.Position.Y + 4.5
+        local targetY = hit.Position.Y + 2.5
         local deadline = os.clock() + 1.5
-        while state.running and seat.Position.Y < safeY and os.clock() < deadline do
-            bv.Velocity = Vector3.new(0, 20, 0)
+        while state.running and os.clock() < deadline do
+            local dy = targetY - seat.Position.Y
+            if math.abs(dy) <= 0.6 then
+                break
+            end
+            bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -12, 18), 0)
             RunService.Heartbeat:Wait()
         end
     end
 
+    bv.Velocity = Vector3.zero
     state.isAutoMoving = false
     if stepConn then
         stepConn:Disconnect()
     end
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
-    bv.Velocity = Vector3.zero
-    RunService.Stepped:Wait()
+
+    -- Tahan posisi tegak 0.35 detik agar motor tidak mental/terbalik saat mendarat
+    local settleUntil = os.clock() + 0.35
+    while state.running and os.clock() < settleUntil do
+        bv.Velocity = Vector3.zero
+        RunService.Heartbeat:Wait()
+    end
 
     bv:Destroy()
     bg:Destroy()
