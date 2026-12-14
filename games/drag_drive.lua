@@ -41,7 +41,7 @@ local state = {
     noclip = false,
     fly = false,
     flySpeed = 60,
-    autoRejoin = true,
+    autoRejoin = false,
     privateServerCode = env.NtoyScriptPSCode or "",
 }
 
@@ -148,6 +148,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "NtoyScriptHub"
 screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 999999
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 attachGui(screenGui)
 
@@ -883,7 +884,7 @@ vehicleStatusLbl = makeLabel(actionCard, {
 })
 
 -- Settings Page
-createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", true, function(v)
+createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", false, function(v)
     state.autoRejoin = v
 end)
 
@@ -955,9 +956,6 @@ if getPsCodeRemote and getPsCodeRemote:IsA("RemoteEvent") then
             end
         end
     end))
-    pcall(function()
-        getPsCodeRemote:FireServer()
-    end)
 end
 
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
@@ -1710,7 +1708,6 @@ task.spawn(function()
     end
 end)
 
-local bootClock = os.clock()
 local rejoining = false
 local teleportFailed = false
 track(TeleportService.TeleportInitFailed:Connect(function()
@@ -1722,16 +1719,7 @@ local function isDisconnectedNow()
         local msg = GuiService:GetErrorMessage()
         return type(msg) == "string" and msg ~= ""
     end)
-    if okErr and hasErr then
-        return true
-    end
-    local okPrompt, hasPrompt = pcall(function()
-        local promptGui = CoreGui:FindFirstChild("RobloxPromptGui")
-        local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
-        local errPrompt = overlay and overlay:FindFirstChild("ErrorPrompt")
-        return errPrompt ~= nil and errPrompt.Visible == true and errPrompt.AbsoluteSize.X > 0
-    end)
-    return okPrompt and hasPrompt
+    return okErr and hasErr
 end
 
 local function tryRejoinServer()
@@ -1745,7 +1733,7 @@ local function tryRejoinServer()
         env.NtoyScriptQueued = true
         local savedCode = string.gsub(tostring(state.privateServerCode or ""), '"', '\\"')
         local payload = string.format(
-            'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s" end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()',
+            'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s"; getgenv().NtoyScriptJustRejoined=true end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()',
             savedCode
         )
         pcall(qot, payload)
@@ -1780,18 +1768,9 @@ track(GuiService.ErrorMessageChanged:Connect(function(msg)
 end))
 
 task.spawn(function()
-    env.NtoyScriptQueued = false
-    while state.running do
-        if state.autoRejoin and not rejoining and (os.clock() - bootClock > 5) and isDisconnectedNow() then
-            tryRejoinServer()
-        end
-        task.wait(0.5)
-    end
-end)
-
-task.spawn(function()
-    if state.privateServerCode ~= "" and (game.PrivateServerId == nil or game.PrivateServerId == "") then
-        task.wait(3)
+    if env.NtoyScriptJustRejoined and state.privateServerCode ~= "" and (game.PrivateServerId == nil or game.PrivateServerId == "") then
+        env.NtoyScriptJustRejoined = false
+        task.wait(4)
         if state.running and state.privateServerCode ~= "" then
             joinInGamePrivateServer(state.privateServerCode)
         end
