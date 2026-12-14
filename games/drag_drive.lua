@@ -1205,14 +1205,14 @@ local function moveToTargetSmooth(targetPart)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Cek permukaan di depan (12 studs) & di bawah; jika depan kosong, coba cari arah serong yang ada tanahnya
+        -- Cek permukaan di depan (6 studs) & di bawah; jika depan kosong, cari arah lain yang ada tanahnya
         local chosenDir, chosenHit = nil, nil
-        for _, angleDeg in ipairs({ 0, 35, -35, 65, -65 }) do
+        for _, angleDeg in ipairs({ 0, 35, -35, 70, -70, 105, -105 }) do
             local rad = math.rad(angleDeg)
             local cosA, sinA = math.cos(rad), math.sin(rad)
             local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
-            local probePos = seat.Position + testDir * math.min(12, horizDist)
-            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+            local probePos = seat.Position + testDir * math.min(6, horizDist)
+            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 30, 0), Vector3.new(0, -250, 0), groundParams)
             if hitProbe then
                 chosenDir = testDir
                 chosenHit = hitProbe
@@ -1220,12 +1220,12 @@ local function moveToTargetSmooth(targetPart)
             end
         end
 
-        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -250, 0), groundParams)
 
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Menunggu jalan di depan termuat..."
+                rideStatusLbl.Text = string.format("Status: Menunggu jalan (depan:%s bawah:%s)", tostring(chosenHit ~= nil), tostring(underHit ~= nil))
             end
             pcall(function()
                 LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 30)
@@ -1233,9 +1233,9 @@ local function moveToTargetSmooth(targetPart)
         else
             bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
             local dest = Vector3.new(
-                seat.Position.X + chosenDir.X * math.min(12, horizDist),
+                seat.Position.X + chosenDir.X * math.min(8, horizDist),
                 chosenHit.Position.Y + 2.5,
-                seat.Position.Z + chosenDir.Z * math.min(12, horizDist)
+                seat.Position.Z + chosenDir.Z * math.min(8, horizDist)
             )
             local diff = dest - seat.Position
             local moveSpeed = math.clamp(horizDist * 2, 10, state.rideSpeed)
