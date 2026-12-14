@@ -6,7 +6,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
+local GuiService = game:GetService("GuiService")
 local Stats = game:GetService("Stats")
+local okVim, VirtualInputManager = pcall(function()
+    return game:GetService("VirtualInputManager")
+end)
+if not okVim then
+    VirtualInputManager = nil
+end
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -30,6 +37,8 @@ local state = {
     motorName = "Yamahax-MioSporty",
     autoSpawn = false,
     spawnDelay = 2,
+    autoRideGo = false,
+    rideSpeed = 160,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -680,6 +689,7 @@ end
 
 -- Build Pages
 local mainPage = createTab("Main", "H", "Main Dashboard", "Character enhancements, noclip, walkspeed & player utilities.")
+local farmPage = createTab("Farm", "F", "RideGO Auto Farm", "Auto select RideGO job, go online, accept, pickup & drop-off.")
 local vehiclePage = createTab("Vehicle", "V", "Vehicle Manager", "Auto spawn motor, despawn & quick vehicle controls for DDS.")
 local settingsPage = createTab("Settings", "S", "Settings", "UI keybinds, status & script management.")
 
@@ -703,6 +713,53 @@ end)
 createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed, function(v)
     state.flySpeed = v
 end)
+
+-- Farm (RideGO) Page Controls
+local rideStatusLbl
+createToggle(farmPage, "Auto RideGO (Full Loop)", "Pilih job RideGO, Online, Accept, Jemput & Antar otomatis", false, function(v)
+    state.autoRideGo = v
+    if rideStatusLbl then
+        rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
+    end
+end)
+
+createSlider(farmPage, "RideGO Travel Speed (Studs/s)", 50, 350, state.rideSpeed, function(v)
+    state.rideSpeed = v
+end)
+
+local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
+local selectJobBtn = Instance.new("TextButton")
+selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
+selectJobBtn.Position = UDim2.new(0, 14, 0, 10)
+selectJobBtn.BackgroundColor3 = THEME.AccentDark
+selectJobBtn.Text = "Pilih Job RideGO"
+selectJobBtn.TextColor3 = THEME.Accent
+selectJobBtn.Font = Enum.Font.GothamBold
+selectJobBtn.TextSize = 12
+selectJobBtn.Parent = rideActionCard
+addCorner(selectJobBtn, 8)
+addStroke(selectJobBtn, THEME.Accent, 1, 0.3)
+
+local openPhoneBtn = Instance.new("TextButton")
+openPhoneBtn.Size = UDim2.new(0.5, -18, 0, 32)
+openPhoneBtn.Position = UDim2.new(0.5, 4, 0, 10)
+openPhoneBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
+openPhoneBtn.Text = "Klik DONE / GotIt"
+openPhoneBtn.TextColor3 = THEME.Green
+openPhoneBtn.Font = Enum.Font.GothamBold
+openPhoneBtn.TextSize = 12
+openPhoneBtn.Parent = rideActionCard
+addCorner(openPhoneBtn, 8)
+addStroke(openPhoneBtn, THEME.Green, 1, 0.4)
+
+rideStatusLbl = makeLabel(rideActionCard, {
+    Text = "Status: Siap (Naik motor dulu untuk hasil terbaik)",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 50),
+})
 
 -- Vehicle Page Controls
 local motorInputCard = createCard(vehiclePage, 66, "Nama Motor SpawnCar")
@@ -845,6 +902,7 @@ local clearFly
 local function cleanup()
     state.running = false
     state.autoSpawn = false
+    state.autoRideGo = false
     state.noclip = false
     state.fly = false
     if clearFly then
@@ -969,6 +1027,208 @@ task.spawn(function()
             pcall(spawnMotor)
         end
         task.wait(state.spawnDelay)
+    end
+end)
+
+-- RideGO Helpers & Full Auto Loop
+local function clickGuiButton(btn)
+    if not btn then
+        return false
+    end
+    if type(firesignal) == "function" then
+        pcall(firesignal, btn.MouseButton1Click)
+        pcall(firesignal, btn.Activated)
+        return true
+    end
+    if VirtualInputManager and btn.AbsoluteSize.X > 0 then
+        local inset = GuiService:GetGuiInset()
+        local x = btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5
+        local y = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        task.wait(0.05)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+        return true
+    end
+    return false
+end
+
+local function slideHorizontal(sliderFrame, handle)
+    if not VirtualInputManager or not sliderFrame or not handle then
+        return false
+    end
+    if sliderFrame.AbsoluteSize.X <= 0 or handle.AbsoluteSize.X <= 0 then
+        return false
+    end
+    local inset = GuiService:GetGuiInset()
+    local startX = handle.AbsolutePosition.X + handle.AbsoluteSize.X * 0.5
+    local startY = handle.AbsolutePosition.Y + handle.AbsoluteSize.Y * 0.5 + inset.Y
+    local endX = sliderFrame.AbsolutePosition.X + sliderFrame.AbsoluteSize.X - 8
+
+    VirtualInputManager:SendMouseButtonEvent(startX, startY, 0, true, game, 1)
+    for i = 1, 6 do
+        local curX = startX + (endX - startX) * (i / 6)
+        VirtualInputManager:SendMouseMoveEvent(curX, startY, game)
+        task.wait(0.025)
+    end
+    VirtualInputManager:SendMouseButtonEvent(endX, startY, 0, false, game, 1)
+    return true
+end
+
+local function selectRideGoJob()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    local teamChanger = pGui and pGui:FindFirstChild("TeamChanger")
+    local sections = teamChanger and teamChanger:FindFirstChild("Sections")
+    local scroll = sections and sections:FindFirstChild("ScrollingFrame")
+    local team6 = scroll and scroll:FindFirstChild("Team6")
+    if team6 then
+        clickGuiButton(team6)
+        return true
+    end
+    return false
+end
+
+local function getRideGoApp()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    local phone = pGui and pGui:FindFirstChild("Phone")
+    local mainFrame = phone and phone:FindFirstChild("MainFrame")
+    local outline = mainFrame and mainFrame:FindFirstChild("PhoneOutline")
+    local screen = outline and outline:FindFirstChild("Screen")
+    local main = screen and screen:FindFirstChild("Main")
+    local mainScreen = main and main:FindFirstChild("MainScreen")
+    local apps = mainScreen and mainScreen:FindFirstChild("Apps")
+    local rideGo = apps and apps:FindFirstChild("RideGO")
+    return rideGo and rideGo:FindFirstChild("AppFrame")
+end
+
+local function dismissRideGoPopups(app)
+    if not app then return end
+    local intro = app:FindFirstChild("IntroOverlay")
+    if intro and intro.Visible then
+        local card = intro:FindFirstChild("Card")
+        clickGuiButton(card and card:FindFirstChild("GotItBtn"))
+    end
+    local rankUp = app:FindFirstChild("RankUpOverlay")
+    if rankUp and rankUp.Visible then
+        clickGuiButton(rankUp:FindFirstChild("ContinueButton"))
+    end
+    local complete = app:FindFirstChild("CompleteOverlay")
+    if complete and complete.Visible then
+        clickGuiButton(complete:FindFirstChild("DoneButton"))
+    end
+end
+
+local function moveToTargetSmooth(targetPart)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root or not targetPart or not targetPart.Parent then
+        return
+    end
+
+    local seat = hum and hum.SeatPart
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    local stepDt = 0.03
+
+    while state.running and state.autoRideGo and targetPart.Parent do
+        local dest = targetPart.Position + Vector3.new(0, 3, 0)
+        local curPos = (vehicle and vehicle:GetPivot().Position) or root.Position
+        local diff = dest - curPos
+        local dist = diff.Magnitude
+        if dist <= 10 then
+            break
+        end
+
+        local stepDist = math.min(dist, state.rideSpeed * stepDt)
+        local nextPos = curPos + diff.Unit * stepDist
+
+        if vehicle then
+            local curRot = vehicle:GetPivot() - vehicle:GetPivot().Position
+            vehicle:PivotTo(CFrame.new(nextPos) * curRot)
+            for _, p in ipairs(vehicle:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    p.AssemblyLinearVelocity = Vector3.zero
+                    p.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        else
+            root.CFrame = CFrame.new(nextPos)
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+        task.wait(stepDt)
+    end
+end
+
+selectJobBtn.MouseButton1Click:Connect(function()
+    if selectRideGoJob() then
+        rideStatusLbl.Text = "Status: Memilih job RideGO Driver..."
+    else
+        rideStatusLbl.Text = "Status: Tombol Team6 tidak ditemukan"
+    end
+end)
+
+openPhoneBtn.MouseButton1Click:Connect(function()
+    dismissRideGoPopups(getRideGoApp())
+    rideStatusLbl.Text = "Status: Overlay DONE/GotIt diklik"
+end)
+
+task.spawn(function()
+    while state.running do
+        if state.autoRideGo then
+            pcall(function()
+                -- 1. Pastikan team RideGO Driver
+                local team = LocalPlayer.Team
+                if not team or not string.find(string.lower(team.Name), "ridego") then
+                    rideStatusLbl.Text = "Status: Memilih job RideGO Driver..."
+                    selectRideGoJob()
+                    task.wait(0.8)
+                end
+
+                -- 2. Cek aplikasi RideGO
+                local app = getRideGoApp()
+                if app then
+                    dismissRideGoPopups(app)
+
+                    -- 3. Jika ada order baru, slide Accept
+                    local orderOverlay = app:FindFirstChild("OrderOverlay")
+                    if orderOverlay and orderOverlay.Visible then
+                        local card = orderOverlay:FindFirstChild("Card")
+                        local acceptSlider = card and card:FindFirstChild("AcceptSlider")
+                        local handle = acceptSlider and acceptSlider:FindFirstChild("Handle")
+                        if handle then
+                            rideStatusLbl.Text = "Status: Menerima orderan..."
+                            slideHorizontal(acceptSlider, handle)
+                            task.wait(0.5)
+                        end
+                    end
+
+                    -- 4. Jika masih offline (GoSlider terlihat), slide Go Online
+                    local pagesFolder = app:FindFirstChild("PageContainer")
+                    local homePage = pagesFolder and pagesFolder:FindFirstChild("HomePage")
+                    local goSlider = homePage and homePage:FindFirstChild("GoSlider")
+                    if homePage and homePage.Visible and goSlider and goSlider.Visible then
+                        local lbl = goSlider:FindFirstChild("Label")
+                        local handle = goSlider:FindFirstChild("Handle")
+                        if handle and lbl and string.find(string.upper(lbl.Text), "ONLINE") then
+                            rideStatusLbl.Text = "Status: Slide Go Online..."
+                            slideHorizontal(goSlider, handle)
+                            task.wait(0.6)
+                        end
+                    end
+                end
+
+                -- 5. Jika ada misi aktif (Pickup / Dropoff), jalan ke RideGO_GuideTarget
+                local missions = workspace:FindFirstChild("ActiveMissions")
+                local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
+                if guideTarget and guideTarget:IsA("BasePart") then
+                    rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
+                    moveToTargetSmooth(guideTarget)
+                    task.wait(0.4)
+                else
+                    rideStatusLbl.Text = "Status: Online, menunggu orderan..."
+                end
+            end)
+        end
+        task.wait(0.35)
     end
 end)
 
