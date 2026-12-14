@@ -1168,6 +1168,15 @@ local function moveToTargetSmooth(targetPart)
     bg.CFrame = seat.CFrame
     bg.Parent = seat
 
+    local groundParams = RaycastParams.new()
+    groundParams.FilterType = Enum.RaycastFilterType.Exclude
+    local groundExclude = { vehicle, char }
+    local missionsFolder = workspace:FindFirstChild("ActiveMissions")
+    if missionsFolder then
+        table.insert(groundExclude, missionsFolder)
+    end
+    groundParams.FilterDescendantsInstances = groundExclude
+
     state.isAutoMoving = true
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true)
@@ -1186,36 +1195,39 @@ local function moveToTargetSmooth(targetPart)
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         RunService.Heartbeat:Wait()
-        local targetPos = targetPart.Position
-        local horizDist = Vector2.new(targetPos.X - seat.Position.X, targetPos.Z - seat.Position.Z).Magnitude
-        local dest = Vector3.new(targetPos.X, targetPos.Y + 3, targetPos.Z)
 
-        local diff = dest - seat.Position
-        local dist = diff.Magnitude
+        local targetPos = targetPart.Position
+        local horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
+        local horizDist = horizDiff.Magnitude
         if horizDist <= 6 and math.abs(seat.Position.Y - targetPos.Y) <= 8 then
             break
         end
 
-        local flatDir = Vector3.new(diff.X, 0, diff.Z)
-        if flatDir.Magnitude > 0.1 then
-            bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + flatDir.Unit)
+        local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
+        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
+
+        -- Cek apakah ada permukaan/objek di depan & di bawah agar tidak melayang di area kosong
+        local lookAheadPos = seat.Position + dirXZ * math.min(10, horizDist)
+        local aheadHit = workspace:Raycast(lookAheadPos + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+
+        if not aheadHit and not underHit then
+            bv.Velocity = Vector3.zero
+            if rideStatusLbl then
+                rideStatusLbl.Text = "Status: Menunggu jalan di depan termuat..."
+            end
+        else
+            local groundY = (aheadHit and aheadHit.Position.Y) or (underHit and underHit.Position.Y) or targetPos.Y
+            local dest = Vector3.new(targetPos.X, groundY + 2.5, targetPos.Z)
+            local diff = dest - seat.Position
+            local moveSpeed = math.clamp(diff.Magnitude * 2, 10, state.rideSpeed)
+            bv.Velocity = diff.Unit * moveSpeed
         end
-        local moveSpeed = math.clamp(dist * 2, 10, state.rideSpeed)
-        bv.Velocity = diff.Unit * moveSpeed
     end
 
     -- Perlambat & ratakan motor di atas permukaan jalan sebelum melepas fisika
     bv.Velocity = Vector3.zero
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local exclude = { vehicle, char }
-    local missionsFolder = workspace:FindFirstChild("ActiveMissions")
-    if missionsFolder then
-        table.insert(exclude, missionsFolder)
-    end
-    params.FilterDescendantsInstances = exclude
-
-    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -100, 0), params)
+    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -100, 0), groundParams)
     if hit then
         local targetY = hit.Position.Y + 2.5
         local deadline = os.clock() + 1.5
