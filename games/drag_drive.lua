@@ -1118,8 +1118,7 @@ local function moveToTargetSmooth(targetPart)
     end
 
     local savedCollide = {}
-    local savedAnchored = {}
-    local function setModelNoclip(model, enabled, anchorParts)
+    local function setModelNoclip(model, enabled)
         if not model then return end
         for _, p in ipairs(model:GetDescendants()) do
             if p:IsA("BasePart") then
@@ -1128,39 +1127,27 @@ local function moveToTargetSmooth(targetPart)
                         savedCollide[p] = p.CanCollide
                     end
                     p.CanCollide = false
-                    if anchorParts then
-                        if savedAnchored[p] == nil then
-                            savedAnchored[p] = p.Anchored
-                        end
-                        p.Anchored = true
-                    end
-                else
-                    if savedCollide[p] ~= nil then
-                        p.CanCollide = savedCollide[p]
-                    end
-                    if anchorParts and savedAnchored[p] ~= nil then
-                        p.Anchored = savedAnchored[p]
-                    end
+                elseif savedCollide[p] ~= nil then
+                    p.CanCollide = savedCollide[p]
                 end
             end
         end
     end
 
-    local function snapAboveGround(pos)
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { vehicle, char }
-        local hit = workspace:Raycast(pos + Vector3.new(0, 20, 0), Vector3.new(0, -60, 0), params)
-        if hit then
-            return Vector3.new(pos.X, hit.Position.Y + 4.5, pos.Z)
-        end
-        return pos + Vector3.new(0, 5, 0)
-    end
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    bv.Velocity = Vector3.zero
+    bv.Parent = seat
 
-    setModelNoclip(vehicle, true, true)
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    bg.P = 9e4
+    bg.CFrame = seat.CFrame
+    bg.Parent = seat
+
     local stepConn = RunService.Stepped:Connect(function()
-        setModelNoclip(vehicle, true, false)
-        setModelNoclip(char, true, false)
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
     end)
 
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
@@ -1172,45 +1159,31 @@ local function moveToTargetSmooth(targetPart)
             break
         end
 
-        local dt = RunService.Heartbeat:Wait()
+        RunService.Heartbeat:Wait()
         local dest = targetPart.Position + Vector3.new(0, 5, 0)
-        local curPos = vehicle:GetPivot().Position
-        local diff = dest - curPos
+        local diff = dest - seat.Position
         local dist = diff.Magnitude
         if dist <= 10 then
             break
         end
 
-        local stepDist = math.min(dist, state.rideSpeed * dt)
-        local nextPos = curPos + diff.Unit * stepDist
-
-        local curRot = vehicle:GetPivot() - vehicle:GetPivot().Position
-        vehicle:PivotTo(CFrame.new(nextPos) * curRot)
-        for _, p in ipairs(vehicle:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.AssemblyLinearVelocity = Vector3.zero
-                p.AssemblyAngularVelocity = Vector3.zero
-            end
+        local flatDir = Vector3.new(diff.X, 0, diff.Z)
+        if flatDir.Magnitude > 0.1 then
+            bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + flatDir.Unit)
         end
+        bv.Velocity = diff.Unit * state.rideSpeed
     end
 
     if stepConn then
         stepConn:Disconnect()
     end
+    bv:Destroy()
+    bg:Destroy()
+    seat.AssemblyLinearVelocity = Vector3.zero
+    seat.AssemblyAngularVelocity = Vector3.zero
 
-    -- Pastikan posisi motor di atas permukaan jalan sebelum melepas Anchor & Noclip
-    local safePos = snapAboveGround(vehicle:GetPivot().Position)
-    local finalRot = vehicle:GetPivot() - vehicle:GetPivot().Position
-    vehicle:PivotTo(CFrame.new(safePos) * finalRot)
-    for _, p in ipairs(vehicle:GetDescendants()) do
-        if p:IsA("BasePart") then
-            p.AssemblyLinearVelocity = Vector3.zero
-            p.AssemblyAngularVelocity = Vector3.zero
-        end
-    end
-
-    setModelNoclip(vehicle, false, true)
-    setModelNoclip(char, false, false)
+    setModelNoclip(vehicle, false)
+    setModelNoclip(char, false)
     task.wait(0.25)
 end
 
