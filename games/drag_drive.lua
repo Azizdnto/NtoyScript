@@ -1117,6 +1117,23 @@ local function moveToTargetSmooth(targetPart)
         return
     end
 
+    local savedCollide = {}
+    local function setModelNoclip(model, enabled)
+        if not model then return end
+        for _, p in ipairs(model:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if enabled then
+                    if savedCollide[p] == nil then
+                        savedCollide[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                elseif savedCollide[p] ~= nil then
+                    p.CanCollide = savedCollide[p]
+                end
+            end
+        end
+    end
+
     local stepDt = 0.04
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
@@ -1126,6 +1143,9 @@ local function moveToTargetSmooth(targetPart)
             end
             break
         end
+
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
 
         local dest = targetPart.Position + Vector3.new(0, 3, 0)
         local curPos = vehicle:GetPivot().Position
@@ -1148,6 +1168,9 @@ local function moveToTargetSmooth(targetPart)
         end
         task.wait(stepDt)
     end
+
+    setModelNoclip(vehicle, false)
+    setModelNoclip(char, false)
 end
 
 selectJobBtn.MouseButton1Click:Connect(function()
