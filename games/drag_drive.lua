@@ -1024,6 +1024,11 @@ task.spawn(function()
 end)
 
 -- RideGO Helpers & Full Auto Loop
+local taxiAssets = ReplicatedStorage:FindFirstChild("TaxiAssets")
+local taxiEventsFolder = taxiAssets and taxiAssets:FindFirstChild("Events")
+local taxiEvent = taxiEventsFolder and taxiEventsFolder:FindFirstChild("TaxiEvent")
+local lastOrderToken = nil
+
 local function clickGuiButton(btn)
     if not btn then
         return false
@@ -1076,6 +1081,9 @@ local function dismissRideGoPopups(app)
     if not app then return end
     local intro = app:FindFirstChild("IntroOverlay")
     if intro and intro.Visible then
+        if taxiEvent then
+            pcall(function() taxiEvent:FireServer("DismissIntro") end)
+        end
         local card = intro:FindFirstChild("Card")
         clickGuiButton(card and card:FindFirstChild("GotItBtn"))
     end
@@ -1085,6 +1093,9 @@ local function dismissRideGoPopups(app)
     end
     local complete = app:FindFirstChild("CompleteOverlay")
     if complete and complete.Visible then
+        if taxiEvent then
+            pcall(function() taxiEvent:FireServer("AckTripComplete") end)
+        end
         clickGuiButton(complete:FindFirstChild("DoneButton"))
     end
 end
@@ -1143,6 +1154,31 @@ openPhoneBtn.MouseButton1Click:Connect(function()
     rideStatusLbl.Text = "Status: Overlay DONE/GotIt diklik"
 end)
 
+-- Tangkap Token order masuk langsung dari TaxiEvent.OnClientEvent (tanpa hook)
+if taxiEvent and taxiEvent:IsA("RemoteEvent") then
+    track(taxiEvent.OnClientEvent:Connect(function(...)
+        local args = { ... }
+        local foundToken = nil
+        for _, v in ipairs(args) do
+            if type(v) == "table" then
+                foundToken = v.Token or v.token or v.OrderToken or v.orderToken or foundToken
+            end
+        end
+        if not foundToken and type(args[1]) == "string" and string.find(string.lower(args[1]), "order") and type(args[2]) == "string" then
+            foundToken = args[2]
+        end
+        if foundToken then
+            lastOrderToken = foundToken
+            if state.running and state.autoRideGo then
+                rideStatusLbl.Text = "Status: Menerima orderan otomatis..."
+                pcall(function()
+                    taxiEvent:FireServer("AcceptOrder", foundToken)
+                end)
+            end
+        end
+    end))
+end
+
 task.spawn(function()
     while state.running do
         if state.autoRideGo then
@@ -1155,36 +1191,32 @@ task.spawn(function()
                     task.wait(0.8)
                 end
 
-                -- 2. Cek aplikasi RideGO
+                -- 2. Cek aplikasi RideGO & tutup popup / AckTripComplete
                 local app = getRideGoApp()
                 if app then
                     dismissRideGoPopups(app)
 
-                    -- 3. Jika ada order baru, slide Accept
+                    -- 3. Jika ada order overlay masih terbuka & punya token, terima
                     local orderOverlay = app:FindFirstChild("OrderOverlay")
-                    if orderOverlay and orderOverlay.Visible then
-                        local card = orderOverlay:FindFirstChild("Card")
-                        local acceptSlider = card and card:FindFirstChild("AcceptSlider")
-                        local handle = acceptSlider and acceptSlider:FindFirstChild("Handle")
-                        if handle then
-                            rideStatusLbl.Text = "Status: Menerima orderan..."
-                            slideHorizontal(acceptSlider, handle)
-                            task.wait(0.5)
-                        end
+                    if orderOverlay and orderOverlay.Visible and lastOrderToken and taxiEvent then
+                        rideStatusLbl.Text = "Status: Menerima orderan..."
+                        pcall(function()
+                            taxiEvent:FireServer("AcceptOrder", lastOrderToken)
+                        end)
+                        task.wait(0.5)
                     end
 
-                    -- 4. Jika masih offline (GoSlider terlihat), slide Go Online
+                    -- 4. Jika masih offline, langsung tembak GoOnline via TaxiEvent
                     local pagesFolder = app:FindFirstChild("PageContainer")
                     local homePage = pagesFolder and pagesFolder:FindFirstChild("HomePage")
                     local goSlider = homePage and homePage:FindFirstChild("GoSlider")
-                    if homePage and homePage.Visible and goSlider and goSlider.Visible then
-                        local lbl = goSlider:FindFirstChild("Label")
-                        local handle = goSlider:FindFirstChild("Handle")
-                        if handle and lbl and string.find(string.upper(lbl.Text), "ONLINE") then
-                            rideStatusLbl.Text = "Status: Slide Go Online..."
-                            slideHorizontal(goSlider, handle)
-                            task.wait(0.6)
-                        end
+                    local lbl = goSlider and goSlider:FindFirstChild("Label")
+                    if lbl and string.find(string.upper(lbl.Text), "SLIDE TO GO ONLINE") and taxiEvent then
+                        rideStatusLbl.Text = "Status: Mengaktifkan Go Online..."
+                        pcall(function()
+                            taxiEvent:FireServer("GoOnline")
+                        end)
+                        task.wait(0.8)
                     end
                 end
 
