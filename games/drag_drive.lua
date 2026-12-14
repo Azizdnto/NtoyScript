@@ -1110,6 +1110,9 @@ local function moveToTargetSmooth(targetPart)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local seat = hum and hum.SeatPart
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    while vehicle and vehicle.Parent and vehicle.Parent:IsA("Model") do
+        vehicle = vehicle.Parent
+    end
     if not seat or not vehicle or not targetPart or not targetPart.Parent then
         if rideStatusLbl then
             rideStatusLbl.Text = "Status: Naik motor dulu untuk Auto Move!"
@@ -1159,6 +1162,8 @@ local function moveToTargetSmooth(targetPart)
             break
         end
 
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
         RunService.Heartbeat:Wait()
         local dest = targetPart.Position + Vector3.new(0, 5, 0)
         local diff = dest - seat.Position
