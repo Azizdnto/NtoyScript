@@ -1384,9 +1384,20 @@ local function teleportToGuideTarget()
         vehicle = vehicle.Parent
     end
 
-    rideStatusLbl.Text = "Status: Memuat area tujuan..."
+    local curPos = (vehicle and vehicle:GetPivot().Position) or root.Position
+    local toTargetXZ = Vector3.new(guideTarget.Position.X - curPos.X, 0, guideTarget.Position.Z - curPos.Z)
+    local distXZ = toTargetXZ.Magnitude
+    local offsetBack = (distXZ > 30) and 25 or math.max(0, distXZ - 8)
+    local dirXZ = (distXZ > 0.1) and toTargetXZ.Unit or Vector3.new(0, 0, -1)
+    local approachXZ = Vector3.new(
+        guideTarget.Position.X - dirXZ.X * offsetBack,
+        guideTarget.Position.Y,
+        guideTarget.Position.Z - dirXZ.Z * offsetBack
+    )
+
+    rideStatusLbl.Text = "Status: Memuat area sebelum target..."
     pcall(function()
-        LocalPlayer:RequestStreamAroundAsync(guideTarget.Position)
+        LocalPlayer:RequestStreamAroundAsync(approachXZ)
     end)
     task.wait(0.45)
 
@@ -1398,9 +1409,29 @@ local function teleportToGuideTarget()
     end
     params.FilterDescendantsInstances = exclude
 
-    local hit = workspace:Raycast(guideTarget.Position + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
-    local destY = (hit and (hit.Position.Y + 4)) or (guideTarget.Position.Y + 4)
-    local destPos = Vector3.new(guideTarget.Position.X, destY, guideTarget.Position.Z)
+    local hit = workspace:Raycast(approachXZ + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
+    local destY = (hit and (hit.Position.Y + 3.5)) or (guideTarget.Position.Y + 3.5)
+    local destPos = Vector3.new(approachXZ.X, destY, approachXZ.Z)
+
+    local savedTP = {}
+    local function setNoclipTemp(model, enabled)
+        if not model then return end
+        for _, p in ipairs(model:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if enabled then
+                    if savedTP[p] == nil then
+                        savedTP[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                elseif savedTP[p] ~= nil then
+                    p.CanCollide = savedTP[p]
+                end
+            end
+        end
+    end
+
+    setNoclipTemp(vehicle, true)
+    setNoclipTemp(char, true)
 
     if vehicle then
         local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
@@ -1414,7 +1445,13 @@ local function teleportToGuideTarget()
     else
         root.CFrame = CFrame.new(destPos)
     end
-    rideStatusLbl.Text = "Status: Teleported ke target RideGO"
+
+    task.wait(0.15)
+    if not state.isAutoMoving then
+        setNoclipTemp(vehicle, false)
+        setNoclipTemp(char, false)
+    end
+    rideStatusLbl.Text = "Status: Mendarat ~25 studs sebelum target (noclip), lanjut jalan"
 end
 
 tpTargetBtn.MouseButton1Click:Connect(function()
