@@ -1710,6 +1710,7 @@ task.spawn(function()
     end
 end)
 
+local bootClock = os.clock()
 local rejoining = false
 local teleportFailed = false
 track(TeleportService.TeleportInitFailed:Connect(function()
@@ -1718,7 +1719,8 @@ end))
 
 local function isDisconnectedNow()
     local okErr, hasErr = pcall(function()
-        return GuiService:GetErrorCode() ~= Enum.ConnectionError.OK or GuiService:GetErrorMessage() ~= ""
+        local msg = GuiService:GetErrorMessage()
+        return type(msg) == "string" and msg ~= ""
     end)
     if okErr and hasErr then
         return true
@@ -1726,7 +1728,8 @@ local function isDisconnectedNow()
     local okPrompt, hasPrompt = pcall(function()
         local promptGui = CoreGui:FindFirstChild("RobloxPromptGui")
         local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
-        return overlay and overlay:FindFirstChild("ErrorPrompt") ~= nil
+        local errPrompt = overlay and overlay:FindFirstChild("ErrorPrompt")
+        return errPrompt ~= nil and errPrompt.Visible == true and errPrompt.AbsoluteSize.X > 0
     end)
     return okPrompt and hasPrompt
 end
@@ -1738,7 +1741,8 @@ local function tryRejoinServer()
     rejoining = true
 
     local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
-    if type(qot) == "function" then
+    if type(qot) == "function" and not env.NtoyScriptQueued then
+        env.NtoyScriptQueued = true
         local savedCode = string.gsub(tostring(state.privateServerCode or ""), '"', '\\"')
         local payload = string.format(
             'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s" end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()',
@@ -1776,8 +1780,9 @@ track(GuiService.ErrorMessageChanged:Connect(function(msg)
 end))
 
 task.spawn(function()
+    env.NtoyScriptQueued = false
     while state.running do
-        if state.autoRejoin and not rejoining and isDisconnectedNow() then
+        if state.autoRejoin and not rejoining and (os.clock() - bootClock > 5) and isDisconnectedNow() then
             tryRejoinServer()
         end
         task.wait(0.5)
