@@ -1146,6 +1146,17 @@ local function moveToTargetSmooth(targetPart)
         end
     end
 
+    local function snapAboveGround(pos)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { vehicle, char }
+        local hit = workspace:Raycast(pos + Vector3.new(0, 20, 0), Vector3.new(0, -60, 0), params)
+        if hit then
+            return Vector3.new(pos.X, hit.Position.Y + 4.5, pos.Z)
+        end
+        return pos + Vector3.new(0, 5, 0)
+    end
+
     setModelNoclip(vehicle, true, true)
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true, false)
@@ -1162,7 +1173,7 @@ local function moveToTargetSmooth(targetPart)
         end
 
         local dt = RunService.Heartbeat:Wait()
-        local dest = targetPart.Position + Vector3.new(0, 3, 0)
+        local dest = targetPart.Position + Vector3.new(0, 5, 0)
         local curPos = vehicle:GetPivot().Position
         local diff = dest - curPos
         local dist = diff.Magnitude
@@ -1186,8 +1197,21 @@ local function moveToTargetSmooth(targetPart)
     if stepConn then
         stepConn:Disconnect()
     end
+
+    -- Pastikan posisi motor di atas permukaan jalan sebelum melepas Anchor & Noclip
+    local safePos = snapAboveGround(vehicle:GetPivot().Position)
+    local finalRot = vehicle:GetPivot() - vehicle:GetPivot().Position
+    vehicle:PivotTo(CFrame.new(safePos) * finalRot)
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+
     setModelNoclip(vehicle, false, true)
     setModelNoclip(char, false, false)
+    task.wait(0.25)
 end
 
 selectJobBtn.MouseButton1Click:Connect(function()
