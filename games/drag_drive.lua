@@ -59,20 +59,27 @@ local THEME = {
     ToggleOff = Color3.fromRGB(45, 55, 75),
 }
 
-local function getUiParent()
+local function attachGui(gui)
     if type(gethui) == "function" then
         local ok, ui = pcall(gethui)
         if ok and ui then
-            return ui
+            local okParent = pcall(function()
+                gui.Parent = ui
+            end)
+            if okParent then
+                return
+            end
         end
     end
+
     local okCore = pcall(function()
-        return CoreGui.Name
+        gui.Parent = CoreGui
     end)
     if okCore then
-        return CoreGui
+        return
     end
-    return LocalPlayer:WaitForChild("PlayerGui")
+
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
 -- UI Helpers
@@ -134,7 +141,7 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "NtoyScriptHub"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = getUiParent()
+attachGui(screenGui)
 
 -- Main Window
 local window = Instance.new("Frame")
