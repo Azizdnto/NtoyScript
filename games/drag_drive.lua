@@ -1055,6 +1055,15 @@ track(RunService.Stepped:Connect(function()
                 end
             end
         end
+        local missions = workspace:FindFirstChild("ActiveMissions")
+        local passenger = missions and missions:FindFirstChild("RideGO_Passenger")
+        if passenger then
+            for _, part in ipairs(passenger:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
     end
 end))
 
@@ -1198,37 +1207,16 @@ local function moveToTargetSmooth(targetPart)
     groundParams.FilterDescendantsInstances = groundExclude
 
     state.isAutoMoving = true
+    local function getPassenger()
+        local m = workspace:FindFirstChild("ActiveMissions")
+        return m and m:FindFirstChild("RideGO_Passenger")
+    end
+
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
+        setModelNoclip(getPassenger(), true)
     end)
-
-    local lastProgressPos = seat.Position
-    local lastProgressAt = os.clock()
-
-    local function hopPastObstacle(dirXZ, horizDist)
-        if horizDist <= 16 then return false end
-        for _, hopDist in ipairs({ 18, 30, 45 }) do
-            if hopDist <= horizDist - 10 then
-                local testPos = seat.Position + dirXZ * hopDist
-                local h = workspace:Raycast(testPos + Vector3.new(0, 35, 0), Vector3.new(0, -250, 0), groundParams)
-                if h then
-                    local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
-                    vehicle:PivotTo(CFrame.new(Vector3.new(h.Position.X, h.Position.Y + 3.2, h.Position.Z)) * rot)
-                    for _, p in ipairs(vehicle:GetDescendants()) do
-                        if p:IsA("BasePart") then
-                            p.AssemblyLinearVelocity = Vector3.zero
-                            p.AssemblyAngularVelocity = Vector3.zero
-                        end
-                    end
-                    lastProgressPos = seat.Position
-                    lastProgressAt = os.clock()
-                    return true
-                end
-            end
-        end
-        return false
-    end
 
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
@@ -1241,6 +1229,7 @@ local function moveToTargetSmooth(targetPart)
 
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
+        setModelNoclip(getPassenger(), true)
         RunService.Heartbeat:Wait()
 
         local targetPos = targetPart.Position
@@ -1251,21 +1240,6 @@ local function moveToTargetSmooth(targetPart)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
-
-        -- Deteksi jika posisi motor tertahan/mentok > 0.6 detik
-        if (seat.Position - lastProgressPos).Magnitude >= 1.5 then
-            lastProgressPos = seat.Position
-            lastProgressAt = os.clock()
-        elseif os.clock() - lastProgressAt >= 0.65 then
-            if hopPastObstacle(dirXZ, horizDist) then
-                if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: Lewati halangan, lanjut jalan..."
-                end
-                task.wait(0.15)
-            else
-                lastProgressAt = os.clock()
-            end
-        end
 
         -- Cek permukaan di depan (6 studs) & di bawah; jika depan kosong, cari arah lain yang ada tanahnya
         local chosenDir, chosenHit = nil, nil
@@ -1290,12 +1264,33 @@ local function moveToTargetSmooth(targetPart)
                 rideStatusLbl.Text = "Status: Mencari tanah di depan celah..."
             end
             pcall(function()
-                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 50)
+                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
             end)
 
-            if hopPastObstacle(dirXZ, horizDist) then
+            local bridgeHit = nil
+            for _, aheadDist in ipairs({ 25, 45, 70, 100, 140, 180 }) do
+                if aheadDist <= horizDist + 15 then
+                    local testPos = seat.Position + dirXZ * aheadDist
+                    local h = workspace:Raycast(testPos + Vector3.new(0, 40, 0), Vector3.new(0, -250, 0), groundParams)
+                    if h then
+                        bridgeHit = h
+                        break
+                    end
+                end
+            end
+
+            if bridgeHit then
+                local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
+                local jumpPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
+                vehicle:PivotTo(CFrame.new(jumpPos) * rot)
+                for _, p in ipairs(vehicle:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        p.AssemblyLinearVelocity = Vector3.zero
+                        p.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: Lompat celah sebelum titik, lanjut jalan..."
+                    rideStatusLbl.Text = "Status: Lompat celah ke tanah di depan"
                 end
                 task.wait(0.15)
             else
@@ -1340,6 +1335,7 @@ local function moveToTargetSmooth(targetPart)
     end
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
+    setModelNoclip(getPassenger(), false)
 
     -- Tahan posisi tegak 0.35 detik agar motor tidak mental/terbalik saat mendarat
     local settleUntil = os.clock() + 0.35
