@@ -6,14 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
-local GuiService = game:GetService("GuiService")
 local Stats = game:GetService("Stats")
-local okVim, VirtualInputManager = pcall(function()
-    return game:GetService("VirtualInputManager")
-end)
-if not okVim then
-    VirtualInputManager = nil
-end
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -1040,37 +1033,16 @@ local function clickGuiButton(btn)
         pcall(firesignal, btn.Activated)
         return true
     end
-    if VirtualInputManager and btn.AbsoluteSize.X > 0 then
-        local inset = GuiService:GetGuiInset()
-        local x = btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5
-        local y = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y
-        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
-        task.wait(0.05)
-        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
-        return true
-    end
     return false
 end
 
 local function slideHorizontal(sliderFrame, handle)
-    if not VirtualInputManager or not sliderFrame or not handle then
+    if not sliderFrame or not handle or type(firesignal) ~= "function" then
         return false
     end
-    if sliderFrame.AbsoluteSize.X <= 0 or handle.AbsoluteSize.X <= 0 then
-        return false
-    end
-    local inset = GuiService:GetGuiInset()
-    local startX = handle.AbsolutePosition.X + handle.AbsoluteSize.X * 0.5
-    local startY = handle.AbsolutePosition.Y + handle.AbsoluteSize.Y * 0.5 + inset.Y
-    local endX = sliderFrame.AbsolutePosition.X + sliderFrame.AbsoluteSize.X - 8
-
-    VirtualInputManager:SendMouseButtonEvent(startX, startY, 0, true, game, 1)
-    for i = 1, 6 do
-        local curX = startX + (endX - startX) * (i / 6)
-        VirtualInputManager:SendMouseMoveEvent(curX, startY, game)
-        task.wait(0.025)
-    end
-    VirtualInputManager:SendMouseButtonEvent(endX, startY, 0, false, game, 1)
+    pcall(firesignal, handle.MouseButton1Down)
+    pcall(firesignal, handle.MouseButton1Click)
+    pcall(firesignal, handle.MouseButton1Up)
     return true
 end
 
