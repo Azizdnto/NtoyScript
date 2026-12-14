@@ -1118,8 +1118,8 @@ local function moveToTargetSmooth(targetPart)
     end
 
     local savedCollide = {}
-    local savedAnchored = seat.Anchored
-    local function setModelNoclip(model, enabled)
+    local savedAnchored = {}
+    local function setModelNoclip(model, enabled, anchorParts)
         if not model then return end
         for _, p in ipairs(model:GetDescendants()) do
             if p:IsA("BasePart") then
@@ -1128,17 +1128,28 @@ local function moveToTargetSmooth(targetPart)
                         savedCollide[p] = p.CanCollide
                     end
                     p.CanCollide = false
-                elseif savedCollide[p] ~= nil then
-                    p.CanCollide = savedCollide[p]
+                    if anchorParts then
+                        if savedAnchored[p] == nil then
+                            savedAnchored[p] = p.Anchored
+                        end
+                        p.Anchored = true
+                    end
+                else
+                    if savedCollide[p] ~= nil then
+                        p.CanCollide = savedCollide[p]
+                    end
+                    if anchorParts and savedAnchored[p] ~= nil then
+                        p.Anchored = savedAnchored[p]
+                    end
                 end
             end
         end
     end
 
-    seat.Anchored = true
+    setModelNoclip(vehicle, true, true)
     local stepConn = RunService.Stepped:Connect(function()
-        setModelNoclip(vehicle, true)
-        setModelNoclip(char, true)
+        setModelNoclip(vehicle, true, false)
+        setModelNoclip(char, true, false)
     end)
 
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
@@ -1175,9 +1186,8 @@ local function moveToTargetSmooth(targetPart)
     if stepConn then
         stepConn:Disconnect()
     end
-    seat.Anchored = savedAnchored
-    setModelNoclip(vehicle, false)
-    setModelNoclip(char, false)
+    setModelNoclip(vehicle, false, true)
+    setModelNoclip(char, false, false)
 end
 
 selectJobBtn.MouseButton1Click:Connect(function()
