@@ -1118,6 +1118,7 @@ local function moveToTargetSmooth(targetPart)
     end
 
     local savedCollide = {}
+    local savedAnchored = seat.Anchored
     local function setModelNoclip(model, enabled)
         if not model then return end
         for _, p in ipairs(model:GetDescendants()) do
@@ -1134,7 +1135,12 @@ local function moveToTargetSmooth(targetPart)
         end
     end
 
-    local stepDt = 0.04
+    seat.Anchored = true
+    local stepConn = RunService.Stepped:Connect(function()
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
+    end)
+
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat then
@@ -1144,9 +1150,7 @@ local function moveToTargetSmooth(targetPart)
             break
         end
 
-        setModelNoclip(vehicle, true)
-        setModelNoclip(char, true)
-
+        local dt = RunService.Heartbeat:Wait()
         local dest = targetPart.Position + Vector3.new(0, 3, 0)
         local curPos = vehicle:GetPivot().Position
         local diff = dest - curPos
@@ -1155,7 +1159,7 @@ local function moveToTargetSmooth(targetPart)
             break
         end
 
-        local stepDist = math.min(dist, state.rideSpeed * stepDt)
+        local stepDist = math.min(dist, state.rideSpeed * dt)
         local nextPos = curPos + diff.Unit * stepDist
 
         local curRot = vehicle:GetPivot() - vehicle:GetPivot().Position
@@ -1166,9 +1170,12 @@ local function moveToTargetSmooth(targetPart)
                 p.AssemblyAngularVelocity = Vector3.zero
             end
         end
-        task.wait(stepDt)
     end
 
+    if stepConn then
+        stepConn:Disconnect()
+    end
+    seat.Anchored = savedAnchored
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
 end
