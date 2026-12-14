@@ -1,0 +1,998 @@
+-- NtoyScript | Drag Drive Simulator
+-- Modern Control Center UI (Self-contained, no external HttpGet dependency)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local Stats = game:GetService("Stats")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local env = (type(getgenv) == "function" and getgenv()) or _G
+
+if env.NtoyScript and type(env.NtoyScript.Cleanup) == "function" then
+    pcall(env.NtoyScript.Cleanup)
+end
+
+-- Remotes
+local spawnEvents = ReplicatedStorage:FindFirstChild("SpawnCarEvents")
+local spawnRemote = spawnEvents and spawnEvents:FindFirstChild("SpawnCar")
+local despawnRemote = spawnEvents and spawnEvents:FindFirstChild("DespawnCar")
+
+-- State
+local state = {
+    running = true,
+    minimized = false,
+    visible = true,
+    activeTab = "Main",
+    motorName = "Yamahax-MioSporty",
+    autoSpawn = false,
+    spawnDelay = 2,
+    walkSpeed = 16,
+    jumpPower = 50,
+    noclip = false,
+    fly = false,
+    flySpeed = 60,
+}
+
+local connections = {}
+local function track(conn)
+    table.insert(connections, conn)
+    return conn
+end
+
+-- Palette
+local THEME = {
+    Bg = Color3.fromRGB(13, 17, 26),
+    Sidebar = Color3.fromRGB(16, 21, 32),
+    Card = Color3.fromRGB(22, 28, 42),
+    CardInner = Color3.fromRGB(18, 23, 35),
+    Input = Color3.fromRGB(14, 18, 28),
+    Border = Color3.fromRGB(36, 46, 68),
+    Accent = Color3.fromRGB(0, 210, 255),
+    AccentDark = Color3.fromRGB(16, 48, 66),
+    Green = Color3.fromRGB(52, 211, 153),
+    Text = Color3.fromRGB(240, 244, 252),
+    Muted = Color3.fromRGB(138, 150, 172),
+    ToggleOff = Color3.fromRGB(45, 55, 75),
+}
+
+local function getUiParent()
+    if type(gethui) == "function" then
+        local ok, ui = pcall(gethui)
+        if ok and ui then
+            return ui
+        end
+    end
+    local okCore = pcall(function()
+        return CoreGui.Name
+    end)
+    if okCore then
+        return CoreGui
+    end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+-- UI Helpers
+local function addCorner(inst, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = inst
+    return c
+end
+
+local function addStroke(inst, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color or THEME.Border
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = inst
+    return s
+end
+
+local function makeLabel(parent, props)
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Font = props.Font or Enum.Font.Gotham
+    lbl.TextSize = props.TextSize or 13
+    lbl.TextColor3 = props.TextColor3 or THEME.Text
+    lbl.TextXAlignment = props.XAlign or Enum.TextXAlignment.Left
+    lbl.TextYAlignment = props.YAlign or Enum.TextYAlignment.Center
+    lbl.Text = props.Text or ""
+    lbl.Size = props.Size or UDim2.new(1, 0, 0, 20)
+    lbl.Position = props.Position or UDim2.new(0, 0, 0, 0)
+    lbl.TextWrapped = props.Wrapped or false
+    lbl.Parent = parent
+    return lbl
+end
+
+local function makePill(parent, text, textColor, strokeColor, width)
+    local pill = Instance.new("Frame")
+    pill.Size = UDim2.new(0, width or 100, 0, 26)
+    pill.BackgroundColor3 = THEME.CardInner
+    pill.BorderSizePixel = 0
+    pill.Parent = parent
+    addCorner(pill, 13)
+    addStroke(pill, strokeColor or THEME.Border, 1, 0.2)
+    local lbl = makeLabel(pill, {
+        Text = text,
+        TextColor3 = textColor or THEME.Text,
+        TextSize = 11,
+        Font = Enum.Font.GothamSemibold,
+        XAlign = Enum.TextXAlignment.Center,
+        Size = UDim2.new(1, -12, 1, 0),
+        Position = UDim2.new(0, 6, 0, 0),
+    })
+    return pill, lbl
+end
+
+-- Root ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "NtoyScriptHub"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = getUiParent()
+
+-- Main Window
+local window = Instance.new("Frame")
+window.Name = "MainWindow"
+window.Size = UDim2.new(0, 720, 0, 470)
+window.Position = UDim2.new(0.5, -360, 0.5, -235)
+window.BackgroundColor3 = THEME.Bg
+window.BorderSizePixel = 0
+window.ClipsDescendants = true
+window.Parent = screenGui
+addCorner(window, 12)
+addStroke(window, THEME.Accent, 1.2, 0.45)
+
+-- Top Bar
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 48)
+topBar.BackgroundColor3 = THEME.Bg
+topBar.BorderSizePixel = 0
+topBar.Parent = window
+
+local topDivider = Instance.new("Frame")
+topDivider.Size = UDim2.new(1, 0, 0, 1)
+topDivider.Position = UDim2.new(0, 0, 1, -1)
+topDivider.BackgroundColor3 = THEME.Border
+topDivider.BorderSizePixel = 0
+topDivider.Parent = topBar
+
+-- Brand
+local logoLbl = makeLabel(topBar, {
+    Text = "N",
+    TextColor3 = THEME.Accent,
+    Font = Enum.Font.GothamBlack,
+    TextSize = 22,
+    XAlign = Enum.TextXAlignment.Center,
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(0, 14, 0.5, -14),
+})
+
+makeLabel(topBar, {
+    Text = "NtoyScript",
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    Size = UDim2.new(0, 110, 0, 18),
+    Position = UDim2.new(0, 48, 0, 8),
+})
+
+makeLabel(topBar, {
+    Text = "CONTROL CENTER",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 9,
+    Size = UDim2.new(0, 110, 0, 12),
+    Position = UDim2.new(0, 48, 0, 27),
+})
+
+-- Top Pills
+local pillsHolder = Instance.new("Frame")
+pillsHolder.Size = UDim2.new(0, 340, 0, 28)
+pillsHolder.Position = UDim2.new(0, 165, 0.5, -14)
+pillsHolder.BackgroundTransparency = 1
+pillsHolder.Parent = topBar
+
+local pillsLayout = Instance.new("UIListLayout")
+pillsLayout.FillDirection = Enum.FillDirection.Horizontal
+pillsLayout.Padding = UDim.new(0, 8)
+pillsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+pillsLayout.Parent = pillsHolder
+
+makePill(pillsHolder, "Drag Drive Simulator", THEME.Text, THEME.Accent, 155)
+local _, fpsLbl = makePill(pillsHolder, "60 FPS", THEME.Green, THEME.Border, 72)
+local _, pingLbl = makePill(pillsHolder, "0 MS", THEME.Accent, THEME.Border, 72)
+
+-- Window Controls
+local function makeWinBtn(text, xOffset, onClick)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 26, 0, 26)
+    btn.Position = UDim2.new(1, xOffset, 0.5, -13)
+    btn.BackgroundTransparency = 1
+    btn.Text = text
+    btn.TextColor3 = THEME.Muted
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 14
+    btn.Parent = topBar
+    btn.MouseEnter:Connect(function()
+        btn.TextColor3 = THEME.Text
+    end)
+    btn.MouseLeave:Connect(function()
+        btn.TextColor3 = THEME.Muted
+    end)
+    btn.MouseButton1Click:Connect(onClick)
+    return btn
+end
+
+-- Custom Dragging on TopBar
+do
+    local dragging = false
+    local dragStart, startPos
+    track(topBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = window.Position
+        end
+    end))
+    track(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+-- Sidebar
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 178, 1, -48)
+sidebar.Position = UDim2.new(0, 0, 0, 48)
+sidebar.BackgroundColor3 = THEME.Sidebar
+sidebar.BorderSizePixel = 0
+sidebar.Parent = window
+
+local sideDivider = Instance.new("Frame")
+sideDivider.Size = UDim2.new(0, 1, 1, 0)
+sideDivider.Position = UDim2.new(1, -1, 0, 0)
+sideDivider.BackgroundColor3 = THEME.Border
+sideDivider.BorderSizePixel = 0
+sideDivider.Parent = sidebar
+
+-- Search Box
+local searchBoxFrame = Instance.new("Frame")
+searchBoxFrame.Size = UDim2.new(1, -20, 0, 32)
+searchBoxFrame.Position = UDim2.new(0, 10, 0, 12)
+searchBoxFrame.BackgroundColor3 = THEME.Input
+searchBoxFrame.BorderSizePixel = 0
+searchBoxFrame.Parent = sidebar
+addCorner(searchBoxFrame, 8)
+addStroke(searchBoxFrame, THEME.Border, 1, 0.1)
+
+local searchInput = Instance.new("TextBox")
+searchInput.Size = UDim2.new(1, -16, 1, 0)
+searchInput.Position = UDim2.new(0, 10, 0, 0)
+searchInput.BackgroundTransparency = 1
+searchInput.PlaceholderText = "Quick Search..."
+searchInput.PlaceholderColor3 = THEME.Muted
+searchInput.Text = ""
+searchInput.TextColor3 = THEME.Text
+searchInput.Font = Enum.Font.Gotham
+searchInput.TextSize = 12
+searchInput.TextXAlignment = Enum.TextXAlignment.Left
+searchInput.ClearTextOnFocus = false
+searchInput.Parent = searchBoxFrame
+
+makeLabel(sidebar, {
+    Text = "WORKSPACE",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.GothamBold,
+    TextSize = 10,
+    Size = UDim2.new(1, -24, 0, 14),
+    Position = UDim2.new(0, 14, 0, 56),
+})
+
+local navList = Instance.new("Frame")
+navList.Size = UDim2.new(1, -20, 1, -148)
+navList.Position = UDim2.new(0, 10, 0, 76)
+navList.BackgroundTransparency = 1
+navList.Parent = sidebar
+
+local navLayout = Instance.new("UIListLayout")
+navLayout.Padding = UDim.new(0, 6)
+navLayout.Parent = navList
+
+-- User Profile Card (Bottom Sidebar)
+local profileCard = Instance.new("Frame")
+profileCard.Size = UDim2.new(1, -20, 0, 52)
+profileCard.Position = UDim2.new(0, 10, 1, -62)
+profileCard.BackgroundColor3 = THEME.CardInner
+profileCard.BorderSizePixel = 0
+profileCard.Parent = sidebar
+addCorner(profileCard, 10)
+addStroke(profileCard, THEME.Border, 1, 0.2)
+
+local avatarImg = Instance.new("ImageLabel")
+avatarImg.Size = UDim2.new(0, 32, 0, 32)
+avatarImg.Position = UDim2.new(0, 10, 0.5, -16)
+avatarImg.BackgroundColor3 = THEME.Card
+avatarImg.BorderSizePixel = 0
+avatarImg.Parent = profileCard
+addCorner(avatarImg, 16)
+
+task.spawn(function()
+    local ok, thumb = pcall(function()
+        return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+    end)
+    if ok and thumb and avatarImg.Parent then
+        avatarImg.Image = thumb
+    end
+end)
+
+local onlineDot = Instance.new("Frame")
+onlineDot.Size = UDim2.new(0, 8, 0, 8)
+onlineDot.Position = UDim2.new(0, 34, 0, 34)
+onlineDot.BackgroundColor3 = THEME.Green
+onlineDot.BorderSizePixel = 0
+onlineDot.Parent = profileCard
+addCorner(onlineDot, 4)
+
+makeLabel(profileCard, {
+    Text = LocalPlayer.Name,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    Size = UDim2.new(1, -54, 0, 16),
+    Position = UDim2.new(0, 48, 0, 10),
+})
+
+makeLabel(profileCard, {
+    Text = "Connected • DDS",
+    TextColor3 = THEME.Green,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 10,
+    Size = UDim2.new(1, -54, 0, 14),
+    Position = UDim2.new(0, 48, 0, 27),
+})
+
+-- Content Area
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -178, 1, -48)
+contentArea.Position = UDim2.new(0, 178, 0, 48)
+contentArea.BackgroundColor3 = THEME.Bg
+contentArea.BorderSizePixel = 0
+contentArea.Parent = window
+
+-- Tab Pages & Controls Builder
+local pages = {}
+local navButtons = {}
+local searchableCards = {}
+
+local function switchTab(tabName)
+    state.activeTab = tabName
+    for name, page in pairs(pages) do
+        page.Visible = (name == tabName)
+    end
+    for name, info in pairs(navButtons) do
+        local active = (name == tabName)
+        info.Button.BackgroundColor3 = active and THEME.Card or THEME.Sidebar
+        info.Button.BackgroundTransparency = active and 0 or 1
+        info.Stroke.Transparency = active and 0.2 or 1
+        info.Stroke.Color = active and THEME.Accent or THEME.Border
+        info.Indicator.Visible = active
+        info.Label.TextColor3 = active and THEME.Text or THEME.Muted
+    end
+end
+
+local function createTab(name, iconText, headerTitle, headerSub)
+    -- Nav button
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 36)
+    btn.BackgroundColor3 = THEME.Card
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = navList
+    addCorner(btn, 8)
+    local stroke = addStroke(btn, THEME.Accent, 1, 1)
+
+    local indicator = Instance.new("Frame")
+    indicator.Size = UDim2.new(0, 3, 0, 18)
+    indicator.Position = UDim2.new(0, 0, 0.5, -9)
+    indicator.BackgroundColor3 = THEME.Accent
+    indicator.BorderSizePixel = 0
+    indicator.Visible = false
+    indicator.Parent = btn
+    addCorner(indicator, 2)
+
+    makeLabel(btn, {
+        Text = iconText,
+        TextColor3 = THEME.Accent,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        XAlign = Enum.TextXAlignment.Center,
+        Size = UDim2.new(0, 24, 1, 0),
+        Position = UDim2.new(0, 8, 0, 0),
+    })
+
+    local lbl = makeLabel(btn, {
+        Text = name,
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 12,
+        Size = UDim2.new(1, -40, 1, 0),
+        Position = UDim2.new(0, 36, 0, 0),
+    })
+
+    btn.MouseButton1Click:Connect(function()
+        switchTab(name)
+    end)
+
+    navButtons[name] = {
+        Button = btn,
+        Stroke = stroke,
+        Indicator = indicator,
+        Label = lbl,
+    }
+
+    -- Page ScrollFrame
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -24, 1, -20)
+    page.Position = UDim2.new(0, 12, 0, 10)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = THEME.Border
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = contentArea
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 10)
+    layout.Parent = page
+
+    -- Header Banner
+    local banner = Instance.new("Frame")
+    banner.Size = UDim2.new(1, -6, 0, 60)
+    banner.BackgroundColor3 = THEME.CardInner
+    banner.BorderSizePixel = 0
+    banner.Parent = page
+    addCorner(banner, 10)
+    addStroke(banner, THEME.Border, 1, 0.2)
+
+    local iconBox = Instance.new("Frame")
+    iconBox.Size = UDim2.new(0, 36, 0, 36)
+    iconBox.Position = UDim2.new(0, 12, 0.5, -18)
+    iconBox.BackgroundColor3 = THEME.AccentDark
+    iconBox.BorderSizePixel = 0
+    iconBox.Parent = banner
+    addCorner(iconBox, 8)
+    addStroke(iconBox, THEME.Accent, 1, 0.35)
+
+    makeLabel(iconBox, {
+        Text = iconText,
+        TextColor3 = THEME.Accent,
+        Font = Enum.Font.GothamBold,
+        TextSize = 16,
+        XAlign = Enum.TextXAlignment.Center,
+        Size = UDim2.new(1, 0, 1, 0),
+    })
+
+    makeLabel(banner, {
+        Text = headerTitle,
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        Size = UDim2.new(1, -68, 0, 20),
+        Position = UDim2.new(0, 58, 0, 10),
+    })
+
+    makeLabel(banner, {
+        Text = headerSub,
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        Size = UDim2.new(1, -68, 0, 16),
+        Position = UDim2.new(0, 58, 0, 32),
+    })
+
+    pages[name] = page
+    return page
+end
+
+local function createCard(parent, height, searchKey)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.new(1, -6, 0, height)
+    card.BackgroundColor3 = THEME.Card
+    card.BorderSizePixel = 0
+    card.Parent = parent
+    addCorner(card, 10)
+    addStroke(card, THEME.Border, 1, 0.25)
+    if searchKey then
+        table.insert(searchableCards, { Card = card, Key = string.lower(searchKey) })
+    end
+    return card
+end
+
+local function createToggle(parent, titleText, subText, defaultVal, onChange)
+    local card = createCard(parent, 58, titleText .. " " .. subText)
+    local value = defaultVal == true
+
+    makeLabel(card, {
+        Text = titleText,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 13,
+        Size = UDim2.new(1, -80, 0, 18),
+        Position = UDim2.new(0, 14, 0, 11),
+    })
+
+    makeLabel(card, {
+        Text = subText,
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        Size = UDim2.new(1, -80, 0, 14),
+        Position = UDim2.new(0, 14, 0, 31),
+    })
+
+    local pill = Instance.new("TextButton")
+    pill.Size = UDim2.new(0, 44, 0, 24)
+    pill.Position = UDim2.new(1, -58, 0.5, -12)
+    pill.Text = ""
+    pill.AutoButtonColor = false
+    pill.BorderSizePixel = 0
+    pill.Parent = card
+    addCorner(pill, 12)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = pill
+    addCorner(knob, 9)
+
+    local function render()
+        pill.BackgroundColor3 = value and THEME.Accent or THEME.ToggleOff
+        knob.Position = value and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+    end
+
+    render()
+    pill.MouseButton1Click:Connect(function()
+        value = not value
+        render()
+        if onChange then
+            onChange(value)
+        end
+    end)
+
+    return {
+        Set = function(v)
+            value = v == true
+            render()
+            if onChange then
+                onChange(value)
+            end
+        end,
+    }
+end
+
+local function createSlider(parent, titleText, minVal, maxVal, defaultVal, onChange)
+    local card = createCard(parent, 64, titleText)
+    local current = math.clamp(defaultVal, minVal, maxVal)
+
+    makeLabel(card, {
+        Text = titleText,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 13,
+        Size = UDim2.new(1, -90, 0, 18),
+        Position = UDim2.new(0, 14, 0, 10),
+    })
+
+    local valPill = Instance.new("Frame")
+    valPill.Size = UDim2.new(0, 56, 0, 22)
+    valPill.Position = UDim2.new(1, -70, 0, 8)
+    valPill.BackgroundColor3 = THEME.Input
+    valPill.BorderSizePixel = 0
+    valPill.Parent = card
+    addCorner(valPill, 6)
+    addStroke(valPill, THEME.Border, 1, 0.2)
+
+    local valLbl = makeLabel(valPill, {
+        Text = tostring(current),
+        TextColor3 = THEME.Accent,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        XAlign = Enum.TextXAlignment.Center,
+        Size = UDim2.new(1, 0, 1, 0),
+    })
+
+    local trackBg = Instance.new("Frame")
+    trackBg.Size = UDim2.new(1, -28, 0, 6)
+    trackBg.Position = UDim2.new(0, 14, 0, 44)
+    trackBg.BackgroundColor3 = THEME.ToggleOff
+    trackBg.BorderSizePixel = 0
+    trackBg.Parent = card
+    addCorner(trackBg, 3)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = THEME.Accent
+    fill.BorderSizePixel = 0
+    fill.Parent = trackBg
+    addCorner(fill, 3)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = trackBg
+    addCorner(knob, 7)
+
+    local function updateFromRatio(ratio)
+        ratio = math.clamp(ratio, 0, 1)
+        current = math.floor(minVal + (maxVal - minVal) * ratio + 0.5)
+        local finalRatio = (current - minVal) / math.max(1, maxVal - minVal)
+        fill.Size = UDim2.new(finalRatio, 0, 1, 0)
+        knob.Position = UDim2.new(finalRatio, 0, 0.5, 0)
+        valLbl.Text = tostring(current)
+        if onChange then
+            onChange(current)
+        end
+    end
+
+    updateFromRatio((current - minVal) / math.max(1, maxVal - minVal))
+
+    local sliding = false
+    track(trackBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliding = true
+            local absSize = math.max(1, trackBg.AbsoluteSize.X)
+            updateFromRatio((input.Position.X - trackBg.AbsolutePosition.X) / absSize)
+        end
+    end))
+    track(UserInputService.InputChanged:Connect(function(input)
+        if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local absSize = math.max(1, trackBg.AbsoluteSize.X)
+            updateFromRatio((input.Position.X - trackBg.AbsolutePosition.X) / absSize)
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliding = false
+        end
+    end))
+end
+
+-- Build Pages
+local mainPage = createTab("Main", "H", "Main Dashboard", "Character enhancements, noclip, walkspeed & player utilities.")
+local vehiclePage = createTab("Vehicle", "V", "Vehicle Manager", "Auto spawn motor, despawn & quick vehicle controls for DDS.")
+local settingsPage = createTab("Settings", "S", "Settings", "UI keybinds, status & script management.")
+
+-- Main Page Controls
+createSlider(mainPage, "Walk Speed", 16, 150, state.walkSpeed, function(v)
+    state.walkSpeed = v
+end)
+
+createSlider(mainPage, "Jump Power", 50, 200, state.jumpPower, function(v)
+    state.jumpPower = v
+end)
+
+createToggle(mainPage, "Character Noclip", "Walk through walls and barriers seamlessly", false, function(v)
+    state.noclip = v
+end)
+
+createToggle(mainPage, "Character Fly", "Fly in any direction using camera look angles", false, function(v)
+    state.fly = v
+end)
+
+createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed, function(v)
+    state.flySpeed = v
+end)
+
+-- Vehicle Page Controls
+local motorInputCard = createCard(vehiclePage, 66, "Nama Motor SpawnCar")
+makeLabel(motorInputCard, {
+    Text = "Nama Motor Target (Auto-detect saat spawn manual)",
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 8),
+})
+
+local motorBox = Instance.new("TextBox")
+motorBox.Size = UDim2.new(1, -28, 0, 28)
+motorBox.Position = UDim2.new(0, 14, 0, 30)
+motorBox.BackgroundColor3 = THEME.Input
+motorBox.Text = state.motorName
+motorBox.PlaceholderText = "Yamahax-MioSporty"
+motorBox.TextColor3 = THEME.Accent
+motorBox.Font = Enum.Font.GothamSemibold
+motorBox.TextSize = 12
+motorBox.ClearTextOnFocus = false
+motorBox.Parent = motorInputCard
+addCorner(motorBox, 6)
+addStroke(motorBox, THEME.Border, 1, 0.2)
+
+motorBox.FocusLost:Connect(function()
+    if motorBox.Text ~= "" then
+        state.motorName = motorBox.Text
+    end
+end)
+
+local vehicleStatusLbl
+local function spawnMotor()
+    if not spawnRemote or not spawnRemote:IsA("RemoteEvent") then
+        if vehicleStatusLbl then
+            vehicleStatusLbl.Text = "Status: SpawnCar remote tidak ditemukan!"
+        end
+        return
+    end
+    local target = motorBox.Text ~= "" and motorBox.Text or state.motorName
+    state.motorName = target
+    spawnRemote:FireServer(target)
+    if vehicleStatusLbl then
+        vehicleStatusLbl.Text = "Status: Spawned -> " .. target
+    end
+end
+
+local function despawnMotor()
+    if despawnRemote and despawnRemote:IsA("RemoteEvent") then
+        despawnRemote:FireServer()
+        if vehicleStatusLbl then
+            vehicleStatusLbl.Text = "Status: Motor di-despawn"
+        end
+    end
+end
+
+createToggle(vehiclePage, "Auto Spawn Motor", "Otomatis memanggil SpawnCar sesuai interval delay", false, function(v)
+    state.autoSpawn = v
+    if vehicleStatusLbl then
+        vehicleStatusLbl.Text = v and ("Status: Auto Spawn aktif (" .. state.motorName .. ")") or "Status: Auto Spawn berhenti"
+    end
+end)
+
+createSlider(vehiclePage, "Auto Spawn Delay (Detik)", 1, 10, state.spawnDelay, function(v)
+    state.spawnDelay = v
+end)
+
+local actionCard = createCard(vehiclePage, 78, "Spawn 1x Despawn Actions")
+local spawnBtn = Instance.new("TextButton")
+spawnBtn.Size = UDim2.new(0.5, -18, 0, 32)
+spawnBtn.Position = UDim2.new(0, 14, 0, 10)
+spawnBtn.BackgroundColor3 = THEME.AccentDark
+spawnBtn.Text = "Spawn Motor 1x"
+spawnBtn.TextColor3 = THEME.Accent
+spawnBtn.Font = Enum.Font.GothamBold
+spawnBtn.TextSize = 12
+spawnBtn.Parent = actionCard
+addCorner(spawnBtn, 8)
+addStroke(spawnBtn, THEME.Accent, 1, 0.3)
+spawnBtn.MouseButton1Click:Connect(function()
+    pcall(spawnMotor)
+end)
+
+local despawnBtn = Instance.new("TextButton")
+despawnBtn.Size = UDim2.new(0.5, -18, 0, 32)
+despawnBtn.Position = UDim2.new(0.5, 4, 0, 10)
+despawnBtn.BackgroundColor3 = Color3.fromRGB(52, 26, 30)
+despawnBtn.Text = "Despawn Motor"
+despawnBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
+despawnBtn.Font = Enum.Font.GothamBold
+despawnBtn.TextSize = 12
+despawnBtn.Parent = actionCard
+addCorner(despawnBtn, 8)
+addStroke(despawnBtn, Color3.fromRGB(248, 113, 113), 1, 0.4)
+despawnBtn.MouseButton1Click:Connect(function()
+    pcall(despawnMotor)
+end)
+
+vehicleStatusLbl = makeLabel(actionCard, {
+    Text = "Status: Siap (" .. state.motorName .. ")",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 50),
+})
+
+-- Settings Page
+local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
+makeLabel(infoCard, {
+    Text = "Shortcut: Tekan RightShift untuk sembunyikan/tampilkan UI",
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 10),
+})
+
+local unloadBtn = Instance.new("TextButton")
+unloadBtn.Size = UDim2.new(0, 140, 0, 30)
+unloadBtn.Position = UDim2.new(0, 14, 0, 34)
+unloadBtn.BackgroundColor3 = Color3.fromRGB(52, 26, 30)
+unloadBtn.Text = "Unload NtoyScript"
+unloadBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
+unloadBtn.Font = Enum.Font.GothamBold
+unloadBtn.TextSize = 12
+unloadBtn.Parent = infoCard
+addCorner(unloadBtn, 7)
+addStroke(unloadBtn, Color3.fromRGB(248, 113, 113), 1, 0.4)
+
+-- Quick Search Filtering
+searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+    local q = string.lower(searchInput.Text)
+    for _, item in ipairs(searchableCards) do
+        item.Card.Visible = (q == "" or string.find(item.Key, q, 1, true) ~= nil)
+    end
+end)
+
+-- Window Control Actions
+local clearFly
+local function cleanup()
+    state.running = false
+    state.autoSpawn = false
+    state.noclip = false
+    state.fly = false
+    if clearFly then
+        pcall(clearFly)
+    end
+    for _, conn in ipairs(connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    if screenGui then
+        screenGui:Destroy()
+    end
+end
+
+unloadBtn.MouseButton1Click:Connect(cleanup)
+
+makeWinBtn("X", -34, cleanup)
+makeWinBtn("—", -66, function()
+    state.minimized = not state.minimized
+    window.Size = state.minimized and UDim2.new(0, 720, 0, 48) or UDim2.new(0, 720, 0, 470)
+    sidebar.Visible = not state.minimized
+    contentArea.Visible = not state.minimized
+end)
+
+track(UserInputService.InputBegan:Connect(function(input, gp)
+    if not gp and input.KeyCode == Enum.KeyCode.RightShift then
+        state.visible = not state.visible
+        window.Visible = state.visible
+    end
+end))
+
+-- Gameplay Loops (Movement, Noclip, Fly, FPS/Ping)
+local flyBodyVel, flyBodyGyro
+clearFly = function()
+    if flyBodyVel then
+        flyBodyVel:Destroy()
+        flyBodyVel = nil
+    end
+    if flyBodyGyro then
+        flyBodyGyro:Destroy()
+        flyBodyGyro = nil
+    end
+end
+
+local frameCount, lastFpsTick = 0, os.clock()
+track(RunService.RenderStepped:Connect(function()
+    if not state.running then
+        return
+    end
+    frameCount = frameCount + 1
+    local now = os.clock()
+    if now - lastFpsTick >= 0.5 then
+        local fps = math.floor(frameCount / (now - lastFpsTick) + 0.5)
+        fpsLbl.Text = tostring(fps) .. " FPS"
+        frameCount = 0
+        lastFpsTick = now
+
+        local okPing, pingVal = pcall(function()
+            return math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+        end)
+        if okPing and pingVal then
+            pingLbl.Text = tostring(pingVal) .. " MS"
+        end
+    end
+
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if hum.WalkSpeed ~= state.walkSpeed then
+            hum.WalkSpeed = state.walkSpeed
+        end
+        if hum.JumpPower ~= state.jumpPower then
+            hum.JumpPower = state.jumpPower
+        end
+    end
+
+    -- Fly update
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if state.fly and root and Camera then
+        if not flyBodyVel or flyBodyVel.Parent ~= root then
+            clearFly()
+            flyBodyVel = Instance.new("BodyVelocity")
+            flyBodyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+            flyBodyVel.Parent = root
+
+            flyBodyGyro = Instance.new("BodyGyro")
+            flyBodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+            flyBodyGyro.P = 9e4
+            flyBodyGyro.Parent = root
+        end
+
+        local move = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then move -= Vector3.new(0, 1, 0) end
+
+        flyBodyVel.Velocity = (move.Magnitude > 0 and move.Unit or Vector3.zero) * state.flySpeed
+        flyBodyGyro.CFrame = Camera.CFrame
+    else
+        clearFly()
+    end
+end))
+
+track(RunService.Stepped:Connect(function()
+    if state.running and state.noclip and LocalPlayer.Character then
+        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+end))
+
+-- Auto Spawn Loop
+task.spawn(function()
+    while state.running do
+        if state.autoSpawn then
+            pcall(spawnMotor)
+        end
+        task.wait(state.spawnDelay)
+    end
+end)
+
+-- Auto-capture motor name when manually spawned
+if spawnRemote and type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and not env.NtoyScriptHooked then
+    env.NtoyScriptHooked = true
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        if self == spawnRemote and method == "FireServer" then
+            local arg1 = select(1, ...)
+            if type(arg1) == "string" and arg1 ~= "" and state.running then
+                task.defer(function()
+                    if state.running and motorBox and motorBox.Parent then
+                        state.motorName = arg1
+                        motorBox.Text = arg1
+                    end
+                end)
+            end
+        end
+        return oldNamecall(self, ...)
+    end)
+end
+
+switchTab("Main")
+
+env.NtoyScript = {
+    State = state,
+    Spawn = spawnMotor,
+    Despawn = despawnMotor,
+    Cleanup = cleanup,
+}
+
+print("[NtoyScript] Control Center UI loaded!")
