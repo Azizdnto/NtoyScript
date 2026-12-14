@@ -726,7 +726,7 @@ createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 120, state.rideSpeed, fu
     state.rideSpeed = v
 end)
 
-local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
+local rideActionCard = createCard(farmPage, 114, "RideGO Job Team6 Done Teleport")
 local selectJobBtn = Instance.new("TextButton")
 selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
 selectJobBtn.Position = UDim2.new(0, 14, 0, 10)
@@ -751,13 +751,25 @@ openPhoneBtn.Parent = rideActionCard
 addCorner(openPhoneBtn, 8)
 addStroke(openPhoneBtn, THEME.Green, 1, 0.4)
 
+local tpTargetBtn = Instance.new("TextButton")
+tpTargetBtn.Size = UDim2.new(1, -28, 0, 30)
+tpTargetBtn.Position = UDim2.new(0, 14, 0, 48)
+tpTargetBtn.BackgroundColor3 = Color3.fromRGB(36, 42, 68)
+tpTargetBtn.Text = "Teleport ke Target RideGO"
+tpTargetBtn.TextColor3 = THEME.Accent
+tpTargetBtn.Font = Enum.Font.GothamBold
+tpTargetBtn.TextSize = 12
+tpTargetBtn.Parent = rideActionCard
+addCorner(tpTargetBtn, 8)
+addStroke(tpTargetBtn, THEME.Accent, 1, 0.3)
+
 rideStatusLbl = makeLabel(rideActionCard, {
     Text = "Status: Siap (Naik motor dulu untuk hasil terbaik)",
     TextColor3 = THEME.Muted,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 50),
+    Position = UDim2.new(0, 14, 0, 86),
 })
 
 -- Vehicle Page Controls
@@ -1300,6 +1312,64 @@ end)
 openPhoneBtn.MouseButton1Click:Connect(function()
     dismissRideGoPopups(getRideGoApp())
     rideStatusLbl.Text = "Status: Overlay DONE/GotIt diklik"
+end)
+
+local function teleportToGuideTarget()
+    local missions = workspace:FindFirstChild("ActiveMissions")
+    local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
+    if not guideTarget or not guideTarget:IsA("BasePart") then
+        rideStatusLbl.Text = "Status: Target RideGO belum ada!"
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root then return end
+
+    local seat = hum.SeatPart
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    while vehicle and vehicle.Parent and vehicle.Parent ~= workspace and vehicle.Parent:IsA("Model") do
+        vehicle = vehicle.Parent
+    end
+
+    rideStatusLbl.Text = "Status: Memuat area tujuan..."
+    pcall(function()
+        LocalPlayer:RequestStreamAroundAsync(guideTarget.Position)
+    end)
+    task.wait(0.45)
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local exclude = { char, missions }
+    if vehicle then
+        table.insert(exclude, vehicle)
+    end
+    params.FilterDescendantsInstances = exclude
+
+    local hit = workspace:Raycast(guideTarget.Position + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
+    local destY = (hit and (hit.Position.Y + 4)) or (guideTarget.Position.Y + 4)
+    local destPos = Vector3.new(guideTarget.Position.X, destY, guideTarget.Position.Z)
+
+    if vehicle then
+        local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
+        vehicle:PivotTo(CFrame.new(destPos) * rot)
+        for _, p in ipairs(vehicle:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+    else
+        root.CFrame = CFrame.new(destPos)
+    end
+    rideStatusLbl.Text = "Status: Teleported ke target RideGO"
+end
+
+tpTargetBtn.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        pcall(teleportToGuideTarget)
+    end)
 end)
 
 -- Tangkap Token order masuk langsung dari TaxiEvent.OnClientEvent (tanpa hook)
