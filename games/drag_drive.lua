@@ -1179,11 +1179,32 @@ local function moveToTargetSmooth(targetPart)
     end
     bv:Destroy()
     bg:Destroy()
-    seat.AssemblyLinearVelocity = Vector3.zero
-    seat.AssemblyAngularVelocity = Vector3.zero
 
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
+
+    -- Pastikan posisi motor di atas permukaan jalan saat berhenti agar tidak tenggelam
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local exclude = { vehicle, char }
+    local missionsFolder = workspace:FindFirstChild("ActiveMissions")
+    if missionsFolder then
+        table.insert(exclude, missionsFolder)
+    end
+    params.FilterDescendantsInstances = exclude
+
+    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 25, 0), Vector3.new(0, -80, 0), params)
+    if hit and seat.Position.Y < hit.Position.Y + 4 then
+        local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
+        vehicle:PivotTo(CFrame.new(seat.Position.X, hit.Position.Y + 4.5, seat.Position.Z) * rot)
+    end
+
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
     task.wait(0.25)
 end
 
