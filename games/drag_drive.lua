@@ -991,19 +991,20 @@ track(RunService.RenderStepped:Connect(function()
         end
     end
 
-    -- Fly update
+    -- Fly update (mendukung jalan kaki maupun saat naik motor)
     local root = char and char:FindFirstChild("HumanoidRootPart")
-    if state.fly and root and Camera then
-        if not flyBodyVel or flyBodyVel.Parent ~= root then
+    local flyTarget = (hum and hum.SeatPart) or root
+    if state.fly and flyTarget and Camera then
+        if not flyBodyVel or flyBodyVel.Parent ~= flyTarget then
             clearFly()
             flyBodyVel = Instance.new("BodyVelocity")
-            flyBodyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-            flyBodyVel.Parent = root
+            flyBodyVel.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+            flyBodyVel.Parent = flyTarget
 
             flyBodyGyro = Instance.new("BodyGyro")
-            flyBodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+            flyBodyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
             flyBodyGyro.P = 9e4
-            flyBodyGyro.Parent = root
+            flyBodyGyro.Parent = flyTarget
         end
 
         local move = Vector3.zero
