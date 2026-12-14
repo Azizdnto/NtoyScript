@@ -1333,49 +1333,21 @@ local function moveToTargetSmooth(targetPart)
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Mencari tanah di depan celah..."
+                rideStatusLbl.Text = "Status: Menunggu jalan di depan termuat..."
             end
             pcall(function()
                 LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
             end)
-
-            local bridgeHit = nil
-            for _, aheadDist in ipairs({ 25, 45, 70, 100, 140, 180 }) do
-                if aheadDist <= horizDist + 15 then
-                    local testPos = seat.Position + dirXZ * aheadDist
-                    local h = workspace:Raycast(testPos + Vector3.new(0, 6, 0), Vector3.new(0, -250, 0), groundParams)
-                    if h then
-                        bridgeHit = h
-                        break
-                    end
-                end
-            end
-
-            if bridgeHit then
-                local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
-                local jumpPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
-                vehicle:PivotTo(CFrame.new(jumpPos) * rot)
-                for _, p in ipairs(vehicle:GetDescendants()) do
-                    if p:IsA("BasePart") then
-                        p.AssemblyLinearVelocity = Vector3.zero
-                        p.AssemblyAngularVelocity = Vector3.zero
-                    end
-                end
-                if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: Lompat celah ke tanah di depan"
-                end
-                task.wait(0.15)
-            else
-                task.wait(0.25)
-            end
+            task.wait(0.25)
         else
             if rideStatusLbl then
                 rideStatusLbl.Text = "Status: Bergerak (" .. math.floor(horizDist) .. " studs)"
             end
             bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
+            local safeGroundY = math.max(chosenHit.Position.Y, underHit.Position.Y)
             local dest = Vector3.new(
                 seat.Position.X + chosenDir.X * math.min(8, horizDist),
-                chosenHit.Position.Y + 2.5,
+                safeGroundY + 4,
                 seat.Position.Z + chosenDir.Z * math.min(8, horizDist)
             )
             local diff = dest - seat.Position
@@ -1509,9 +1481,11 @@ local function teleportToGuideTarget()
     setNoclipTemp(vehicle, true)
     setNoclipTemp(char, true)
 
-    if vehicle then
-        local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
-        vehicle:PivotTo(CFrame.new(destPos) * rot)
+    if vehicle and seat then
+        local curPivot = vehicle:GetPivot()
+        local rot = curPivot - curPivot.Position
+        local pivotOffset = curPivot.Position - seat.Position
+        vehicle:PivotTo(CFrame.new(destPos + pivotOffset) * rot)
         for _, p in ipairs(vehicle:GetDescendants()) do
             if p:IsA("BasePart") then
                 p.AssemblyLinearVelocity = Vector3.zero
