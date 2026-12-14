@@ -41,7 +41,8 @@ local state = {
     noclip = false,
     fly = false,
     flySpeed = 60,
-    autoRejoin = false,
+    autoRejoin = true,
+    privateServerCode = env.NtoyScriptPSCode or "",
 }
 
 local connections = {}
@@ -882,9 +883,82 @@ vehicleStatusLbl = makeLabel(actionCard, {
 })
 
 -- Settings Page
-createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang (mencoba rejoin server/private server)", false, function(v)
+createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", true, function(v)
     state.autoRejoin = v
 end)
+
+local psCard = createCard(settingsPage, 102, "Private Server Code Join")
+makeLabel(psCard, {
+    Text = "Kode Private Server In-Game (otomatis masuk ulang setelah rejoin)",
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 8),
+})
+
+local psBox = Instance.new("TextBox")
+psBox.Size = UDim2.new(1, -28, 0, 28)
+psBox.Position = UDim2.new(0, 14, 0, 28)
+psBox.BackgroundColor3 = THEME.Input
+psBox.Text = state.privateServerCode
+psBox.PlaceholderText = "Masukkan kode Private Server DDS (opsional)"
+psBox.TextColor3 = THEME.Accent
+psBox.Font = Enum.Font.GothamSemibold
+psBox.TextSize = 12
+psBox.ClearTextOnFocus = false
+psBox.Parent = psCard
+addCorner(psBox, 6)
+addStroke(psBox, THEME.Border, 1, 0.2)
+
+local joinPsBtn = Instance.new("TextButton")
+joinPsBtn.Size = UDim2.new(0, 160, 0, 28)
+joinPsBtn.Position = UDim2.new(0, 14, 0, 64)
+joinPsBtn.BackgroundColor3 = THEME.AccentDark
+joinPsBtn.Text = "Join Private Server"
+joinPsBtn.TextColor3 = THEME.Accent
+joinPsBtn.Font = Enum.Font.GothamBold
+joinPsBtn.TextSize = 12
+joinPsBtn.Parent = psCard
+addCorner(joinPsBtn, 6)
+addStroke(joinPsBtn, THEME.Accent, 1, 0.3)
+
+psBox.FocusLost:Connect(function()
+    state.privateServerCode = psBox.Text
+    env.NtoyScriptPSCode = psBox.Text
+end)
+
+local psEvents = ReplicatedStorage:FindFirstChild("PrivateServerEvents")
+local joinPsRemote = psEvents and psEvents:FindFirstChild("JoinPrivateServer")
+local getPsCodeRemote = psEvents and psEvents:FindFirstChild("GetCurrentCode")
+
+local function joinInGamePrivateServer(code)
+    if code and code ~= "" and joinPsRemote and joinPsRemote:IsA("RemoteEvent") then
+        pcall(function()
+            joinPsRemote:FireServer(code)
+        end)
+    end
+end
+
+joinPsBtn.MouseButton1Click:Connect(function()
+    state.privateServerCode = psBox.Text
+    env.NtoyScriptPSCode = psBox.Text
+    joinInGamePrivateServer(state.privateServerCode)
+end)
+
+if getPsCodeRemote and getPsCodeRemote:IsA("RemoteEvent") then
+    track(getPsCodeRemote.OnClientEvent:Connect(function(code)
+        if type(code) == "string" and code ~= "" then
+            state.privateServerCode = code
+            env.NtoyScriptPSCode = code
+            if psBox and psBox.Parent then
+                psBox.Text = code
+            end
+        end
+    end))
+    pcall(function()
+        getPsCodeRemote:FireServer()
+    end)
+end
 
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
 makeLabel(infoCard, {
@@ -1637,6 +1711,26 @@ task.spawn(function()
 end)
 
 local rejoining = false
+local teleportFailed = false
+track(TeleportService.TeleportInitFailed:Connect(function()
+    teleportFailed = true
+end))
+
+local function isDisconnectedNow()
+    local okErr, hasErr = pcall(function()
+        return GuiService:GetErrorCode() ~= Enum.ConnectionError.OK or GuiService:GetErrorMessage() ~= ""
+    end)
+    if okErr and hasErr then
+        return true
+    end
+    local okPrompt, hasPrompt = pcall(function()
+        local promptGui = CoreGui:FindFirstChild("RobloxPromptGui")
+        local overlay = promptGui and promptGui:FindFirstChild("promptOverlay")
+        return overlay and overlay:FindFirstChild("ErrorPrompt") ~= nil
+    end)
+    return okPrompt and hasPrompt
+end
+
 local function tryRejoinServer()
     if rejoining or not state.running or not state.autoRejoin then
         return
@@ -1645,26 +1739,31 @@ local function tryRejoinServer()
 
     local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(qot) == "function" then
-        pcall(qot, 'loadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()')
+        local savedCode = string.gsub(tostring(state.privateServerCode or ""), '"', '\\"')
+        local payload = string.format(
+            'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s" end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()',
+            savedCode
+        )
+        pcall(qot, payload)
     end
 
     task.spawn(function()
+        local attempt = 0
+        local isPrivate = (game.PrivateServerId ~= nil and game.PrivateServerId ~= "")
         while state.running and state.autoRejoin do
-            local ok = pcall(function()
-                if game.JobId ~= "" then
+            attempt = attempt + 1
+            teleportFailed = false
+            pcall(function()
+                if attempt == 1 and not isPrivate and game.JobId ~= "" then
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
                 else
                     TeleportService:Teleport(game.PlaceId, LocalPlayer)
                 end
             end)
-            if ok then
+            task.wait(3)
+            if not teleportFailed and not isDisconnectedNow() then
                 break
             end
-            task.wait(1.5)
-            pcall(function()
-                TeleportService:Teleport(game.PlaceId, LocalPlayer)
-            end)
-            task.wait(2)
         end
         rejoining = false
     end)
@@ -1675,6 +1774,24 @@ track(GuiService.ErrorMessageChanged:Connect(function(msg)
         tryRejoinServer()
     end
 end))
+
+task.spawn(function()
+    while state.running do
+        if state.autoRejoin and not rejoining and isDisconnectedNow() then
+            tryRejoinServer()
+        end
+        task.wait(0.5)
+    end
+end)
+
+task.spawn(function()
+    if state.privateServerCode ~= "" and (game.PrivateServerId == nil or game.PrivateServerId == "") then
+        task.wait(3)
+        if state.running and state.privateServerCode ~= "" then
+            joinInGamePrivateServer(state.privateServerCode)
+        end
+    end
+end)
 
 switchTab("Main")
 
