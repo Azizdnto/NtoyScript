@@ -1021,7 +1021,7 @@ track(RunService.Stepped:Connect(function()
         local seat = hum and hum.SeatPart
         if seat then
             local veh = seat:FindFirstAncestorOfClass("Model")
-            while veh and veh.Parent and veh.Parent:IsA("Model") do
+            while veh and veh.Parent and veh.Parent ~= workspace and veh.Parent:IsA("Model") do
                 veh = veh.Parent
             end
             if veh then
@@ -1130,7 +1130,7 @@ local function moveToTargetSmooth(targetPart)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local seat = hum and hum.SeatPart
     local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    while vehicle and vehicle.Parent and vehicle.Parent:IsA("Model") do
+    while vehicle and vehicle.Parent and vehicle.Parent ~= workspace and vehicle.Parent:IsA("Model") do
         vehicle = vehicle.Parent
     end
     if not seat or not vehicle or not targetPart or not targetPart.Parent then
