@@ -1241,14 +1241,14 @@ local function moveToTargetSmooth(targetPart)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Cek permukaan di depan (6 studs) & di bawah; jika depan kosong, cari arah lain yang ada tanahnya
+        -- Cek permukaan mulai dari ketinggian motor (+4 studs) agar tidak mengenai atap gedung
         local chosenDir, chosenHit = nil, nil
         for _, angleDeg in ipairs({ 0, 35, -35, 70, -70, 105, -105 }) do
             local rad = math.rad(angleDeg)
             local cosA, sinA = math.cos(rad), math.sin(rad)
             local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
             local probePos = seat.Position + testDir * math.min(6, horizDist)
-            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 30, 0), Vector3.new(0, -250, 0), groundParams)
+            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 4, 0), Vector3.new(0, -250, 0), groundParams)
             if hitProbe then
                 chosenDir = testDir
                 chosenHit = hitProbe
@@ -1256,7 +1256,7 @@ local function moveToTargetSmooth(targetPart)
             end
         end
 
-        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -250, 0), groundParams)
+        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 4, 0), Vector3.new(0, -250, 0), groundParams)
 
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
@@ -1271,7 +1271,7 @@ local function moveToTargetSmooth(targetPart)
             for _, aheadDist in ipairs({ 25, 45, 70, 100, 140, 180 }) do
                 if aheadDist <= horizDist + 15 then
                     local testPos = seat.Position + dirXZ * aheadDist
-                    local h = workspace:Raycast(testPos + Vector3.new(0, 40, 0), Vector3.new(0, -250, 0), groundParams)
+                    local h = workspace:Raycast(testPos + Vector3.new(0, 6, 0), Vector3.new(0, -250, 0), groundParams)
                     if h then
                         bridgeHit = h
                         break
