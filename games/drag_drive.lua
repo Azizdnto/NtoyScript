@@ -31,7 +31,8 @@ local state = {
     autoSpawn = false,
     spawnDelay = 2,
     autoRideGo = false,
-    rideSpeed = 160,
+    autoRideMove = false,
+    rideSpeed = 70,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -709,14 +710,18 @@ end)
 
 -- Farm (RideGO) Page Controls
 local rideStatusLbl
-createToggle(farmPage, "Auto RideGO (Full Loop)", "Pilih job RideGO, Online, Accept, Jemput & Antar otomatis", false, function(v)
+createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis pilih job, Go Online, terima order & klik Done", false, function(v)
     state.autoRideGo = v
     if rideStatusLbl then
         rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
     end
 end)
 
-createSlider(farmPage, "RideGO Travel Speed (Studs/s)", 50, 350, state.rideSpeed, function(v)
+createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gerakkan motor ke titik jemput/antar (jangan terlalu cepat)", false, function(v)
+    state.autoRideMove = v
+end)
+
+createSlider(farmPage, "Auto Move Speed (Studs/s)", 30, 180, state.rideSpeed, function(v)
     state.rideSpeed = v
 end)
 
@@ -1103,18 +1108,27 @@ end
 local function moveToTargetSmooth(targetPart)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root or not targetPart or not targetPart.Parent then
+    local seat = hum and hum.SeatPart
+    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
+    if not seat or not vehicle or not targetPart or not targetPart.Parent then
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Naik motor dulu untuk Auto Move!"
+        end
         return
     end
 
-    local seat = hum and hum.SeatPart
-    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    local stepDt = 0.03
+    local stepDt = 0.04
+    while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
+        local curSeat = hum and hum.SeatPart
+        if not curSeat then
+            if rideStatusLbl then
+                rideStatusLbl.Text = "Status: Turun dari motor, Auto Move dijeda"
+            end
+            break
+        end
 
-    while state.running and state.autoRideGo and targetPart.Parent do
         local dest = targetPart.Position + Vector3.new(0, 3, 0)
-        local curPos = (vehicle and vehicle:GetPivot().Position) or root.Position
+        local curPos = vehicle:GetPivot().Position
         local diff = dest - curPos
         local dist = diff.Magnitude
         if dist <= 10 then
@@ -1124,18 +1138,13 @@ local function moveToTargetSmooth(targetPart)
         local stepDist = math.min(dist, state.rideSpeed * stepDt)
         local nextPos = curPos + diff.Unit * stepDist
 
-        if vehicle then
-            local curRot = vehicle:GetPivot() - vehicle:GetPivot().Position
-            vehicle:PivotTo(CFrame.new(nextPos) * curRot)
-            for _, p in ipairs(vehicle:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    p.AssemblyLinearVelocity = Vector3.zero
-                    p.AssemblyAngularVelocity = Vector3.zero
-                end
+        local curRot = vehicle:GetPivot() - vehicle:GetPivot().Position
+        vehicle:PivotTo(CFrame.new(nextPos) * curRot)
+        for _, p in ipairs(vehicle:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
             end
-        else
-            root.CFrame = CFrame.new(nextPos)
-            root.AssemblyLinearVelocity = Vector3.zero
         end
         task.wait(stepDt)
     end
@@ -1220,12 +1229,16 @@ task.spawn(function()
                     end
                 end
 
-                -- 5. Jika ada misi aktif (Pickup / Dropoff), jalan ke RideGO_GuideTarget
+                -- 5. Jika ada misi aktif (Pickup / Dropoff)
                 local missions = workspace:FindFirstChild("ActiveMissions")
                 local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
                 if guideTarget and guideTarget:IsA("BasePart") then
-                    rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
-                    moveToTargetSmooth(guideTarget)
+                    if state.autoRideMove then
+                        rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
+                        moveToTargetSmooth(guideTarget)
+                    else
+                        rideStatusLbl.Text = "Status: Order aktif! Silakan kendarai motor ke tujuan"
+                    end
                     task.wait(0.4)
                 else
                     rideStatusLbl.Text = "Status: Online, menunggu orderan..."
