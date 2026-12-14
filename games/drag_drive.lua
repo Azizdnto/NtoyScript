@@ -1204,23 +1204,41 @@ local function moveToTargetSmooth(targetPart)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
-        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
-        -- Cek apakah ada permukaan/objek di depan & di bawah agar tidak melayang di area kosong
-        local lookAheadPos = seat.Position + dirXZ * math.min(10, horizDist)
-        local aheadHit = workspace:Raycast(lookAheadPos + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+        -- Cek permukaan di depan (12 studs) & di bawah; jika depan kosong, coba cari arah serong yang ada tanahnya
+        local chosenDir, chosenHit = nil, nil
+        for _, angleDeg in ipairs({ 0, 35, -35, 65, -65 }) do
+            local rad = math.rad(angleDeg)
+            local cosA, sinA = math.cos(rad), math.sin(rad)
+            local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
+            local probePos = seat.Position + testDir * math.min(12, horizDist)
+            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
+            if hitProbe then
+                chosenDir = testDir
+                chosenHit = hitProbe
+                break
+            end
+        end
+
         local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), groundParams)
 
-        if not aheadHit and not underHit then
+        if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
                 rideStatusLbl.Text = "Status: Menunggu jalan di depan termuat..."
             end
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 30)
+            end)
         else
-            local groundY = (aheadHit and aheadHit.Position.Y) or (underHit and underHit.Position.Y) or targetPos.Y
-            local dest = Vector3.new(targetPos.X, groundY + 2.5, targetPos.Z)
+            bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
+            local dest = Vector3.new(
+                seat.Position.X + chosenDir.X * math.min(12, horizDist),
+                chosenHit.Position.Y + 2.5,
+                seat.Position.Z + chosenDir.Z * math.min(12, horizDist)
+            )
             local diff = dest - seat.Position
-            local moveSpeed = math.clamp(diff.Magnitude * 2, 10, state.rideSpeed)
+            local moveSpeed = math.clamp(horizDist * 2, 10, state.rideSpeed)
             bv.Velocity = diff.Unit * moveSpeed
         end
     end
