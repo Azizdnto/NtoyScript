@@ -1313,9 +1313,9 @@ local function moveToTargetSmooth(targetPart)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Cek permukaan mulai dari ketinggian motor (+4 studs) agar tidak mengenai atap gedung
+        -- Cek permukaan di depan (hanya 0 dan ±35 derajat agar tidak berputar-putar di tepi)
         local chosenDir, chosenHit = nil, nil
-        for _, angleDeg in ipairs({ 0, 35, -35, 70, -70, 105, -105 }) do
+        for _, angleDeg in ipairs({ 0, 35, -35 }) do
             local rad = math.rad(angleDeg)
             local cosA, sinA = math.cos(rad), math.sin(rad)
             local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
@@ -1333,7 +1333,7 @@ local function moveToTargetSmooth(targetPart)
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Menunggu jalan di depan termuat..."
+                rideStatusLbl.Text = "Status: Tepi map! Klik 'Teleport ke Target' atau arahkan ke jalan"
             end
             pcall(function()
                 LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
