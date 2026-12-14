@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
+local GuiService = game:GetService("GuiService")
+local TeleportService = game:GetService("TeleportService")
 local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
@@ -39,6 +41,7 @@ local state = {
     noclip = false,
     fly = false,
     flySpeed = 60,
+    autoRejoin = false,
 }
 
 local connections = {}
@@ -879,6 +882,10 @@ vehicleStatusLbl = makeLabel(actionCard, {
 })
 
 -- Settings Page
+createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang (mencoba rejoin server/private server)", false, function(v)
+    state.autoRejoin = v
+end)
+
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
 makeLabel(infoCard, {
     Text = "Shortcut: Tekan RightShift untuk sembunyikan/tampilkan UI",
@@ -1632,6 +1639,46 @@ task.spawn(function()
         task.wait(0.35)
     end
 end)
+
+local rejoining = false
+local function tryRejoinServer()
+    if rejoining or not state.running or not state.autoRejoin then
+        return
+    end
+    rejoining = true
+
+    local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+    if type(qot) == "function" then
+        pcall(qot, 'loadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()')
+    end
+
+    task.spawn(function()
+        while state.running and state.autoRejoin do
+            local ok = pcall(function()
+                if game.JobId ~= "" then
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+                else
+                    TeleportService:Teleport(game.PlaceId, LocalPlayer)
+                end
+            end)
+            if ok then
+                break
+            end
+            task.wait(1.5)
+            pcall(function()
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end)
+            task.wait(2)
+        end
+        rejoining = false
+    end)
+end
+
+track(GuiService.ErrorMessageChanged:Connect(function(msg)
+    if state.running and state.autoRejoin and msg and msg ~= "" then
+        tryRejoinServer()
+    end
+end))
 
 switchTab("Main")
 
