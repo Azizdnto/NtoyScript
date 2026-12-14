@@ -1237,11 +1237,42 @@ local function moveToTargetSmooth(targetPart)
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
-                rideStatusLbl.Text = string.format("Status: Menunggu jalan (depan:%s bawah:%s)", tostring(chosenHit ~= nil), tostring(underHit ~= nil))
+                rideStatusLbl.Text = "Status: Mencari tanah di depan celah..."
             end
             pcall(function()
-                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 30)
+                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
             end)
+
+            -- Cari titik tanah/objek berikutnya di depan celah lalu teleport ke atas tanah tersebut
+            local bridgeHit = nil
+            for _, aheadDist in ipairs({ 25, 45, 70, 100, 140, 180 }) do
+                if aheadDist <= horizDist + 15 then
+                    local testPos = seat.Position + dirXZ * aheadDist
+                    local h = workspace:Raycast(testPos + Vector3.new(0, 40, 0), Vector3.new(0, -250, 0), groundParams)
+                    if h then
+                        bridgeHit = h
+                        break
+                    end
+                end
+            end
+
+            if bridgeHit then
+                local rot = vehicle:GetPivot() - vehicle:GetPivot().Position
+                local jumpPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
+                vehicle:PivotTo(CFrame.new(jumpPos) * rot)
+                for _, p in ipairs(vehicle:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        p.AssemblyLinearVelocity = Vector3.zero
+                        p.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Status: Lompat celah ke tanah di depan"
+                end
+                task.wait(0.15)
+            else
+                task.wait(0.25)
+            end
         else
             if rideStatusLbl then
                 rideStatusLbl.Text = "Status: Bergerak (" .. math.floor(horizDist) .. " studs)"
