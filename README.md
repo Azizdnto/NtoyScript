@@ -11,6 +11,5 @@ Script Luau untuk Roblox (*Drag Drive Simulator*) yang dirancang agar kompatibel
 2. Upload/push `main.lua` ke branch `main`.
 3. Jalankan di executor dengan loader:
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/<USERNAME_GITHUB>/NtoyScript/refs/heads/main/main.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()
 ```
-*(Ganti `<USERNAME_GITHUB>` dengan username GitHub kamu).*
