@@ -1158,12 +1158,12 @@ local function moveToTargetSmooth(targetPart)
     end
 
     local bv = Instance.new("BodyVelocity")
-    bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
     bv.Velocity = Vector3.zero
     bv.Parent = seat
 
     local bg = Instance.new("BodyGyro")
-    bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
     bg.P = 9e4
     bg.CFrame = seat.CFrame
     bg.Parent = seat
@@ -1231,6 +1231,9 @@ local function moveToTargetSmooth(targetPart)
                 LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 30)
             end)
         else
+            if rideStatusLbl then
+                rideStatusLbl.Text = "Status: Bergerak (" .. math.floor(horizDist) .. " studs)"
+            end
             bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
             local dest = Vector3.new(
                 seat.Position.X + chosenDir.X * math.min(8, horizDist),
@@ -1404,7 +1407,7 @@ end
 task.spawn(function()
     while state.running do
         if state.autoRideGo then
-            pcall(function()
+            local okLoop, errLoop = pcall(function()
                 -- 1. Pastikan team RideGO Driver
                 local team = LocalPlayer.Team
                 if not team or not string.find(string.lower(team.Name), "ridego") then
@@ -1460,6 +1463,12 @@ task.spawn(function()
                     rideStatusLbl.Text = "Status: Online, menunggu orderan..."
                 end
             end)
+            if not okLoop then
+                warn("[NtoyScript RideGO Error]", errLoop)
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Error: " .. tostring(errLoop)
+                end
+            end
         end
         task.wait(0.35)
     end
