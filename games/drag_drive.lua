@@ -972,27 +972,6 @@ task.spawn(function()
     end
 end)
 
--- Auto-capture motor name when manually spawned
-if spawnRemote and type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and not env.NtoyScriptHooked then
-    env.NtoyScriptHooked = true
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-        local method = getnamecallmethod()
-        if self == spawnRemote and method == "FireServer" then
-            local arg1 = select(1, ...)
-            if type(arg1) == "string" and arg1 ~= "" and state.running then
-                task.defer(function()
-                    if state.running and motorBox and motorBox.Parent then
-                        state.motorName = arg1
-                        motorBox.Text = arg1
-                    end
-                end)
-            end
-        end
-        return oldNamecall(self, ...)
-    end)
-end
-
 switchTab("Main")
 
 env.NtoyScript = {
