@@ -1188,11 +1188,10 @@ local function moveToTargetSmooth(targetPart)
         RunService.Heartbeat:Wait()
         local targetPos = targetPart.Position
         local horizDist = Vector2.new(targetPos.X - seat.Position.X, targetPos.Z - seat.Position.Z).Magnitude
-        local cruiseY = (horizDist > 22) and math.max(seat.Position.Y, targetPos.Y + 35) or (targetPos.Y + 6)
-        local dest = Vector3.new(targetPos.X, cruiseY, targetPos.Z)
+        local dest = Vector3.new(targetPos.X, targetPos.Y + 3, targetPos.Z)
 
         local diff = dest - seat.Position
-        if horizDist <= 10 and math.abs(seat.Position.Y - targetPos.Y) <= 12 then
+        if horizDist <= 10 and math.abs(seat.Position.Y - targetPos.Y) <= 10 then
             break
         end
 
@@ -1282,22 +1281,33 @@ if taxiEvent and taxiEvent:IsA("RemoteEvent") then
     end))
 end
 
+local function isPassengerSeatName(name)
+    local n = string.lower(name)
+    return n:find("passenger") or n:find("penumpang") or n:find("back") or n:find("rear") or n:find("bonceng")
+end
+
 local function findNearestVehicleSeat(maxDist)
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not root then return nil end
 
-    local bestSeat, bestDist = nil, maxDist or 45
+    local bestDriver, bestDriverDist = nil, maxDist or 45
+    local bestFallback, bestFallbackDist = nil, maxDist or 45
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("VehicleSeat") and not obj.Occupant then
             local d = (obj.Position - root.Position).Magnitude
-            if d < bestDist then
-                bestDist = d
-                bestSeat = obj
+            if not isPassengerSeatName(obj.Name) then
+                if d < bestDriverDist then
+                    bestDriverDist = d
+                    bestDriver = obj
+                end
+            elseif d < bestFallbackDist then
+                bestFallbackDist = d
+                bestFallback = obj
             end
         end
     end
-    return bestSeat
+    return bestDriver or bestFallback
 end
 
 local function ensureSeatedOnMotor()
@@ -1305,7 +1315,15 @@ local function ensureSeatedOnMotor()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not hum or not root then return false end
-    if hum.SeatPart then return true end
+
+    -- Jika terlanjur duduk di jok penumpang (Seat biasa), turun dulu
+    if hum.SeatPart and (not hum.SeatPart:IsA("VehicleSeat") or isPassengerSeatName(hum.SeatPart.Name)) then
+        hum.Sit = false
+        task.wait(0.25)
+    end
+    if hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+        return true
+    end
 
     local seat = findNearestVehicleSeat(45)
     if not seat then
@@ -1318,14 +1336,20 @@ local function ensureSeatedOnMotor()
     end
 
     if seat and not hum.SeatPart then
-        root.CFrame = seat.CFrame + Vector3.new(0, 2, 0)
-        task.wait(0.15)
         pcall(function()
             seat:Sit(hum)
         end)
-        task.wait(0.4)
+        task.wait(0.25)
+        if not hum.SeatPart then
+            root.CFrame = seat.CFrame
+            task.wait(0.1)
+            pcall(function()
+                seat:Sit(hum)
+            end)
+            task.wait(0.25)
+        end
     end
-    return hum.SeatPart ~= nil
+    return hum.SeatPart ~= nil and hum.SeatPart:IsA("VehicleSeat")
 end
 
 task.spawn(function()
