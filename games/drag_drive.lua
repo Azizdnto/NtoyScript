@@ -1653,6 +1653,47 @@ local function moveToTargetSmooth(targetPart)
             end)
         end
 
+        -- Jika di bawah motor kosong (tidak ada alas), langsung lompat ke alas berikutnya di depan
+        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 12, 0), Vector3.new(0, -80, 0), groundParams)
+        if not underHit and horizDist > 16 then
+            local bridgeHit = nil
+            for _, aheadDist in ipairs({ 25, 45, 70, 100, 140, 180 }) do
+                if aheadDist <= horizDist - 8 then
+                    local testPos = seat.Position + dirXZ * aheadDist
+                    local h = workspace:Raycast(testPos + Vector3.new(0, 25, 0), Vector3.new(0, -100, 0), groundParams)
+                    if h and h.Position.Y >= seat.Position.Y - 30 and h.Position.Y <= seat.Position.Y + 25 then
+                        local hPast = workspace:Raycast(testPos + dirXZ * 8 + Vector3.new(0, 25, 0), Vector3.new(0, -100, 0), groundParams)
+                        if hPast then
+                            bridgeHit = hPast
+                            break
+                        end
+                    end
+                end
+            end
+
+            if bridgeHit then
+                bv.Velocity = Vector3.zero
+                local curPivot = vehicle:GetPivot()
+                local rot = curPivot - curPivot.Position
+                local pivotOffset = curPivot.Position - seat.Position
+                local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
+                vehicle:PivotTo(CFrame.new(targetSeatPos + pivotOffset) * rot)
+                if char and char:FindFirstChild("HumanoidRootPart") then
+                    char.HumanoidRootPart.CFrame = seat.CFrame
+                    char.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+                end
+                for _, p in ipairs(vehicle:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        p.AssemblyLinearVelocity = Vector3.zero
+                        p.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Status: Lompat ke alas depan (" .. math.floor(horizDist) .. " studs)"
+                end
+            end
+        end
+
         local dest = Vector3.new(targetPos.X, targetPos.Y + 2.5, targetPos.Z)
         local diff = dest - seat.Position
         local moveSpeed = math.clamp(horizDist * 2, 12, state.rideSpeed)
