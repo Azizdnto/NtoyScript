@@ -1721,9 +1721,9 @@ local function findForwardGround(originPos, dirXZ, groundParams, minDist, maxDis
     return nil
 end
 
-local function measureMinBottomOffset(vehicle, seat)
+local function measureSeatClearance(vehicle, seat)
     if not vehicle or not seat then
-        return nil
+        return 3.2
     end
     local minLocalY = 0
     for _, p in ipairs(vehicle:GetDescendants()) do
@@ -1735,15 +1735,7 @@ local function measureMinBottomOffset(vehicle, seat)
             end
         end
     end
-    return -minLocalY
-end
-
-local function measureSeatClearance(vehicle, seat)
-    local offset = measureMinBottomOffset(vehicle, seat)
-    if not offset then
-        return 3.2
-    end
-    return math.clamp(offset + 0.28, 2.4, 5.5)
+    return math.clamp(-minLocalY + 0.28, 2.4, 5.5)
 end
 
 local function zeroModelPhysics(vehicle, char)
@@ -2194,12 +2186,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         phase, startHoriz, initialTargetPos.X, initialTargetPos.Y, initialTargetPos.Z, seat.Position.X, seat.Position.Y, seat.Position.Z))
 
     state.isAutoMoving = true
-    local pauseNoclip = false
     local stepConn = RunService.Stepped:Connect(function()
-        if not pauseNoclip then
-            setModelNoclip(vehicle, true)
-            setModelNoclip(char, true)
-        end
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
         setModelNoclip(getPassengerModel(), true)
     end)
 
@@ -2292,7 +2281,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Dropoff: saat jarak <= 2000 studs, rem halus & turunkan ban sampai menapak penuh di daratan lalu berhenti 60 detik
+        -- Dropoff: saat jarak <= 40 studs, rem halus & berhenti dulu 20 detik tanpa mati lalu lanjut jalan ke titik dropoff
         if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 2000
          and horizDist > stopDist then
             dropoffTrack.pauseDone = true
@@ -2310,31 +2299,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             bv.Velocity = Vector3.zero
             zeroModelPhysics(vehicle, char)
 
-            -- Matikan noclip kendaraan sementara agar ban bisa benar-benar menyentuh daratan/aspal
-            pauseNoclip = true
-            setModelNoclip(vehicle, false)
-            setModelNoclip(char, false)
-
             local pauseHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 12, 40)
             if pauseHit then
-                local exactOffset = measureMinBottomOffset(vehicle, seat)
-                local exactClearance = exactOffset and math.clamp(exactOffset, 2.0, 5.2) or math.max(2.0, seatClearance - 0.28)
-                local groundTouchY = pauseHit.Position.Y + exactClearance + 0.02
-                teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, groundTouchY, seat.Position.Z), dirXZ)
+                local safeY = pauseHit.Position.Y + seatClearance + 0.45
+                teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, safeY, seat.Position.Z), dirXZ)
                 zeroModelPhysics(vehicle, char)
             end
-
-            -- Biarkan gravitasi menjatuhkan sisa celah kecil agar roda benar-benar menapak tanah sebelum di-anchor
-            seat.Anchored = false
-            bv.MaxForce = Vector3.new(1e9, 0, 1e9)
-            bv.Velocity = Vector3.zero
-            for _ = 1, 10 do
-                if not state.running or not state.autoRideGo then break end
-                RunService.Heartbeat:Wait()
-            end
-            bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-            bv.Velocity = Vector3.zero
-            zeroModelPhysics(vehicle, char)
 
             seat.Anchored = true
             local pauseEnd = os.clock() + 60
@@ -2354,9 +2324,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
             zeroModelPhysics(vehicle, char)
             seat.Anchored = savedSeatAnchor
-            pauseNoclip = false
-            setModelNoclip(vehicle, true)
-            setModelNoclip(char, true)
             for _ = 1, 3 do
                 bv.Velocity = Vector3.zero
                 zeroModelPhysics(vehicle, char)
