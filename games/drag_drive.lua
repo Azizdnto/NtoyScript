@@ -2298,9 +2298,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             bv.Velocity = Vector3.zero
             zeroModelPhysics(vehicle, char)
 
-            local pauseHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 40)
+            local pauseHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 12, 40)
             if pauseHit then
-                local safeY = pauseHit.Position.Y + seatClearance
+                local safeY = pauseHit.Position.Y + seatClearance + 0.45
                 teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, safeY, seat.Position.Z), dirXZ)
                 zeroModelPhysics(vehicle, char)
             end
@@ -2474,9 +2474,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     bv.Velocity = Vector3.zero
 
     if reason ~= "unseated" then
-        local settleHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 100)
+        local settleHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 12, 100)
         if settleHit then
-            local targetY = settleHit.Position.Y + seatClearance
+            local targetY = settleHit.Position.Y + seatClearance + 0.45
             local alignEnd = os.clock() + 1.0
             while state.running and os.clock() < alignEnd do
                 local dy = targetY - seat.Position.Y
@@ -2494,6 +2494,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     if stepConn then
         stepConn:Disconnect()
     end
+    seat.Anchored = true
     zeroModelPhysics(vehicle, char)
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
@@ -2505,6 +2506,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         zeroModelPhysics(vehicle, char)
         RunService.Heartbeat:Wait()
     end
+    seat.Anchored = savedSeatAnchor
 
     bv:Destroy()
     bg:Destroy()
