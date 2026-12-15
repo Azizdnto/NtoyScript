@@ -2467,7 +2467,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             if not underHit then
                 -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
                 local landHit = nil
-                local maxScan = math.min(horizDist, 10000)
+                local maxScan = math.min(horizDist, 20)
                 if maxScan >= 10 then
                     landHit = findForwardGround(seat.Position, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
                 end
