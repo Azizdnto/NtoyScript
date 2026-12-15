@@ -38,6 +38,8 @@ local state = {
     autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 80,
+    dropoffTpPercent = 20,
+    dropoffPreDist = 1000,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -752,6 +754,14 @@ controls.rideSpeed = createSlider(farmPage, "Kecepatan RideGO (Studs/s)", 15, 20
     state.rideSpeed = v
 end)
 
+controls.dropoffTpPercent = createSlider(farmPage, "Teleport Dropoff Setelah (%)", 20, 100, state.dropoffTpPercent, function(v)
+    state.dropoffTpPercent = v
+end)
+
+controls.dropoffPreDist = createSlider(farmPage, "Jarak Sebelum Dropoff (Studs)", 35, 1500, state.dropoffPreDist, function(v)
+    state.dropoffPreDist = v
+end)
+
 local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
 local selectJobBtn = Instance.new("TextButton")
 selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
@@ -1045,7 +1055,7 @@ end
 local CONFIG_FILE = "NtoyScript_DDS_Config.json"
 local CONFIG_KEYS = {
     "motorName", "spawnDelay", "autoSpawn",
-    "autoRideGo", "autoBridge", "rideSpeed",
+    "autoRideGo", "autoBridge", "rideSpeed", "dropoffTpPercent", "dropoffPreDist",
     "autoBarista", "baristaCleanTables", "baristaRestock",
     "baristaAutoTeleport", "baristaNoclipWalk", "baristaWalkSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
@@ -1059,6 +1069,8 @@ local DEFAULT_CONFIG = {
     autoRideGo = false,
     autoBridge = false,
     rideSpeed = 80,
+    dropoffTpPercent = 20,
+    dropoffPreDist = 1000,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -2236,19 +2248,21 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Flowchart Dropoff: jalan sampai >= 20% jarak ditempuh (sisa <= 80% studs), lalu teleport ke 35 studs sebelum dropoff & masuk perlahan
-        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 and (os.clock() - lastDropoffTpTry >= 1.5) then
+        -- Flowchart Dropoff: jalan sampai >= state.dropoffTpPercent (default 20%), lalu teleport ke state.dropoffPreDist (default 1000 studs) sebelum dropoff
+        local preDist = math.max(35, state.dropoffPreDist or 1000)
+        if phase == "dropoff" and not didDropoffPreTp and state.dropoffTpPercent < 100 and horizDist > (preDist + 50) and (os.clock() - lastDropoffTpTry >= 1.5) then
+            local threshold = math.clamp((state.dropoffTpPercent or 20) / 100, 0.20, 0.99)
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
-            if traveledPct >= 0.20 then
+            if traveledPct >= threshold then
                 lastDropoffTpTry = os.clock()
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 20% tercapai! Memuat & teleport ke dekat Dropoff..."
+                    rideStatusLbl.Text = string.format("Status: %d%% tercapai! Teleport ke %d studs sebelum Dropoff...", state.dropoffTpPercent, preDist)
                 end
                 bv.Velocity = Vector3.zero
                 local preDropoffPos = Vector3.new(
-                    targetPos.X - dirXZ.X * 35,
+                    targetPos.X - dirXZ.X * preDist,
                     targetPos.Y,
-                    targetPos.Z - dirXZ.Z * 35
+                    targetPos.Z - dirXZ.Z * preDist
                 )
                 local okTp = teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
                 if okTp then
