@@ -1663,9 +1663,9 @@ local function moveToTargetSmooth(targetPart)
 
         -- Jika di bawah motor kosong, pindai lurus ke depan sepanjang rute sampai menemukan alas/bangunan pertama
         local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 12, 0), Vector3.new(0, -80, 0), groundParams)
-        if not underHit and horizDist > 30 then
+        if not underHit and horizDist > 14 then
             local bridgeHit = nil
-            local maxScan = math.max(14, horizDist - 25)
+            local maxScan = math.max(14, horizDist - 8)
             for d = 12, maxScan, 12 do
                 local testPos = seat.Position + dirXZ * d
                 local h = workspace:Raycast(testPos + Vector3.new(0, 30, 0), Vector3.new(0, -150, 0), groundParams)
