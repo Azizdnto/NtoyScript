@@ -1336,30 +1336,31 @@ local lastSpawnAt = 0
 local lastAcceptAt = 0
 local lastJobAt = 0
 
-local function clickGuiButton(btn)
+local function fireButtonSignals(guiObj, includePress)
+    if not guiObj or type(firesignal) ~= "function" then
+        return false
+    end
+    local btn = guiObj:IsA("GuiButton") and guiObj or guiObj:FindFirstChildWhichIsA("GuiButton", true)
     if not btn then
         return false
     end
-    if type(firesignal) == "function" then
-        pcall(firesignal, btn.MouseButton1Click)
-        pcall(firesignal, btn.Activated)
-        return true
+    if includePress then
+        pcall(function() firesignal(btn.MouseButton1Down) end)
     end
-    return false
+    pcall(function() firesignal(btn.MouseButton1Click) end)
+    pcall(function() firesignal(btn.Activated) end)
+    if includePress then
+        pcall(function() firesignal(btn.MouseButton1Up) end)
+    end
+    return true
+end
+
+local function clickGuiButton(btn)
+    return fireButtonSignals(btn, false)
 end
 
 local function slideHorizontal(sliderFrame, handle)
-    if not sliderFrame and not handle then
-        return false
-    end
-    if type(firesignal) == "function" then
-        local target = handle or sliderFrame
-        pcall(firesignal, target.MouseButton1Down)
-        pcall(firesignal, target.MouseButton1Click)
-        pcall(firesignal, target.MouseButton1Up)
-        return true
-    end
-    return false
+    return fireButtonSignals(handle, true) or fireButtonSignals(sliderFrame, true)
 end
 
 local function isOnRideGoTeam()
