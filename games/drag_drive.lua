@@ -2077,30 +2077,42 @@ local function ensureSeatedDriverSeat(shouldContinueFn)
     return nil, nil
 end
 
--- Step 5 & 6 helper: Deteksi fase Pickup vs Dropoff (hindari false-match header statis "DROP-OFF")
+-- Step 5 & 6 helper: Deteksi fase Pickup vs Dropoff (hindari false-match header statis "DROP-OFF" & penumpang lama)
+local function isPassengerInVehicleSeat2(vehicle, driverSeat)
+    if not vehicle then return false end
+    for _, desc in ipairs(vehicle:GetDescendants()) do
+        if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and desc ~= driverSeat and isPassengerSeat(desc) and desc.Occupant ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
 local function getMissionPhase(app, guideTarget, seat)
+    local vehicle = seat and getVehicleRootModel(seat)
+    local seatedPass = isPassengerInVehicleSeat2(vehicle, seat)
+    if seatedPass then
+        return "dropoff"
+    end
+
     if app then
+        local sawDroppingOff = false
         for _, inst in ipairs(app:GetDescendants()) do
             if inst:IsA("TextLabel") and inst.Visible and type(inst.Text) == "string" then
                 local lt = string.lower(inst.Text)
-                if lt:find("dropping off") then
-                    return "dropoff"
-                elseif lt:find("picking up") then
+                if lt:find("picking up") then
                     return "pickup"
+                elseif lt:find("dropping off") then
+                    sawDroppingOff = true
                 end
             end
         end
-    end
-
-    local passenger = getPassengerModel()
-    if passenger and seat then
-        local pPart = passenger.PrimaryPart or passenger:FindFirstChildWhichIsA("BasePart")
-        if pPart then
-            local pDist = (pPart.Position - seat.Position).Magnitude
-            if pDist <= 14 then
+        if sawDroppingOff then
+            local passenger = getPassengerModel()
+            local pPart = passenger and (passenger.PrimaryPart or passenger:FindFirstChildWhichIsA("BasePart"))
+            if pPart and seat and (pPart.Position - seat.Position).Magnitude <= 14 then
                 return "dropoff"
             end
-            return "pickup"
         end
     end
 
