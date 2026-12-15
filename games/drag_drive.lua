@@ -2203,7 +2203,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     local dropoffStartDist = startHoriz
-    local teleportedToDropoff = false
+    local didDropoffPreTp = false
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2232,19 +2232,26 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport langsung ke titik dropoff (anchor aman)
-        if phase == "dropoff" then
+        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport ke 35 studs sebelum dropoff & masuk perlahan ke titik tujuan
+        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 then
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
-            if traveledPct >= 0.80 or dropoffStartDist <= 15 then
+            if traveledPct >= 0.80 then
+                didDropoffPreTp = true
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke titik Dropoff..."
+                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke dekat Dropoff..."
                 end
                 bv.Velocity = Vector3.zero
-                teleportVehicleSafeToXZ(seat, vehicle, char, targetPos, targetPos + dirXZ * 5, groundParams, seatClearance)
-                seat.Anchored = true
-                teleportedToDropoff = true
-                reason = "arrived"
-                break
+                local preDropoffPos = Vector3.new(
+                    targetPos.X - dirXZ.X * 35,
+                    targetPos.Y,
+                    targetPos.Z - dirXZ.Z * 35
+                )
+                teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
+                task.wait(0.25)
+                seat.Anchored = savedSeatAnchor
+                horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
+                horizDist = horizDiff.Magnitude
+                dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
             end
         end
 
@@ -2347,7 +2354,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     -- Rem halus lalu ratakan posisi di atas permukaan jalan agar tidak meledak/mati saat berhenti
-    seat.Anchored = teleportedToDropoff and true or savedSeatAnchor
+    seat.Anchored = savedSeatAnchor
     seat.Throttle = 0
     seat.Steer = 0
     for _ = 1, 8 do
@@ -2358,7 +2365,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
     bv.Velocity = Vector3.zero
 
-    if reason ~= "unseated" and not teleportedToDropoff then
+    if reason ~= "unseated" then
         local settleHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 100)
         if settleHit then
             local targetY = settleHit.Position.Y + seatClearance
