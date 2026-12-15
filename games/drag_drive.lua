@@ -2463,11 +2463,11 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         if phase == "dropoff" then
             seat.Anchored = false
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
-            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 18, 40)
-            if not underHit then
+            local aheadGround = findGroundAt(seat.Position + dirXZ * 20, seat.Position.Y, groundParams, 18, 40)
+            if not underHit or (horizDist > 20 and not aheadGround) then
                 -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
                 local landHit = nil
-                local maxScan = math.min(horizDist, 20)
+                local maxScan = math.min(horizDist, 4000)
                 if maxScan >= 10 then
                     landHit = findForwardGround(seat.Position, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
                 end
