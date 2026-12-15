@@ -2229,6 +2229,10 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         dropoffTrack.teleportDone = false
     end
 
+    local lastProgressDist = startHoriz
+    local lastProgressAt = os.clock()
+    local glideActive = false
+
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat or curSeat ~= seat or not hum or hum.Health <= 0 then
@@ -2239,7 +2243,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         setModelNoclip(getPassengerModel(), true)
-        RunService.Heartbeat:Wait()
+        local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
 
         local targetPos = getTargetPos(guideTarget)
         if phase == "pickup" and (targetPos - initialTargetPos).Magnitude > 25 then
@@ -2370,12 +2374,39 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 end
             end
         else
-            seat.Anchored = savedSeatAnchor
+            seat.Anchored = false
+            if (lastProgressDist - horizDist) >= 2 then
+                lastProgressDist = horizDist
+                lastProgressAt = os.clock()
+            elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
+                lastProgressAt = os.clock()
+                glideActive = true
+                for _, p in ipairs(vehicle:GetDescendants()) do
+                    if p:IsA("BasePart") and p.Anchored then
+                        p.Anchored = false
+                    end
+                end
+                if char then
+                    for _, p in ipairs(char:GetDescendants()) do
+                        if p:IsA("BasePart") and p.Anchored then
+                            p.Anchored = false
+                        end
+                    end
+                end
+            end
             local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
             local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
             local desiredY = groundY + seatClearance
-            local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
-            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+            if glideActive then
+                bv.Velocity = Vector3.zero
+                local stepDist = math.min(horizDist, moveSpeed * dt)
+                local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
+                teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
+                zeroModelPhysics(vehicle, char)
+            else
+                local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+            end
         end
     end
 
