@@ -3557,6 +3557,7 @@ local function tryRejoinServer()
         return
     end
     rejoining = true
+    pcall(saveConfig)
 
     local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(qot) == "function" and not env.NtoyScriptQueued then
@@ -3649,6 +3650,83 @@ end))
 
 applyAntiAfk(state.antiAfk)
 pcall(loadConfig, true)
+
+-- Auto klik PLAY (Home -> Join Game & Teams -> Play) saat Auto Rejoin aktif & fitur tersimpan menyala
+local function isGuiChainVisible(inst)
+    local cur = inst
+    while cur and cur ~= game do
+        if cur:IsA("ScreenGui") then
+            if not cur.Enabled then return false end
+            break
+        elseif cur:IsA("GuiObject") then
+            if not cur.Visible then return false end
+        end
+        cur = cur.Parent
+    end
+    return true
+end
+
+local function findVisibleMenuPlayButton()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return nil end
+    for _, sg in ipairs(pGui:GetChildren()) do
+        if sg ~= screenGui and sg:IsA("ScreenGui") and sg.Enabled then
+            for _, desc in ipairs(sg:GetDescendants()) do
+                if desc:IsA("GuiButton") and isGuiChainVisible(desc) and desc.AbsoluteSize.X >= 80 and desc.AbsoluteSize.Y >= 25 then
+                    local txt = ""
+                    if desc:IsA("TextButton") and type(desc.Text) == "string" and desc.Text ~= "" then
+                        txt = desc.Text
+                    else
+                        local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
+                        if lbl and type(lbl.Text) == "string" then
+                            txt = lbl.Text
+                        end
+                    end
+                    local up = string.upper(txt)
+                    if up:find("PLAY", 1, true) and not up:find("LOW DEVICE", 1, true) and not up:find("DISPLAY", 1, true) and not up:find("PLAYER", 1, true) then
+                        return desc
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    if not (state.running and state.autoRejoin and (state.autoRideGo or state.autoBarista or state.autoSpawn or env.NtoyScriptJustRejoined)) then
+        return
+    end
+    local deadline = os.clock() + 25
+    local noPlayCount = 0
+    while state.running and state.autoRejoin and os.clock() < deadline do
+        if state.autoRideGo and not isOnRideGoTeam() then
+            pcall(selectRideGoJob)
+        end
+        local playBtn = findVisibleMenuPlayButton()
+        if playBtn then
+            noPlayCount = 0
+            fireButtonSignals(playBtn, true)
+            task.wait(0.6)
+        else
+            noPlayCount = noPlayCount + 1
+            if LocalPlayer.Team ~= nil and noPlayCount >= 3 then
+                break
+            end
+            task.wait(0.4)
+        end
+    end
+    -- Pastikan tidak ada sisa BlurEffect menu yang tertinggal
+    for _, svc in ipairs({ game:GetService("Lighting"), workspace.CurrentCamera }) do
+        if svc then
+            for _, eff in ipairs(svc:GetChildren()) do
+                if eff:IsA("BlurEffect") and eff.Enabled then
+                    eff.Enabled = false
+                end
+            end
+        end
+    end
+end)
 
 switchTab("Main")
 
