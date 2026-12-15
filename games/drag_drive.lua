@@ -2464,15 +2464,32 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             seat.Anchored = false
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 18, 40)
-            local vy = 0
-            if underHit or aheadGround then
-                local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
-                    or (underHit and underHit.Position.Y)
-                    or aheadGround.Position.Y
+            if not underHit then
+                -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
+                local landHit = nil
+                local maxScan = math.min(horizDist, 450)
+                if maxScan >= 10 then
+                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
+                end
+                if landHit then
+                    -- Geser agak ke dalam (+12 atau +6 studs) supaya tidak mendarat tepat di pinggir lubang
+                    local innerHit = findGroundAt(landHit.Position + dirXZ * 12, landHit.Position.Y, groundParams, 18, 40)
+                        or findGroundAt(landHit.Position + dirXZ * 6, landHit.Position.Y, groundParams, 18, 40)
+                    if innerHit then
+                        landHit = innerHit
+                    end
+                    local tpY = landHit.Position.Y + seatClearance + 0.25
+                    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(landHit.Position.X, tpY, landHit.Position.Z), dirXZ)
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
+                else
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
+                end
+            else
+                local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
                 local desiredY = groundY + seatClearance
-                vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
             end
-            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
         else
             -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
