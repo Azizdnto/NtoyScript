@@ -1702,7 +1702,7 @@ local function moveToTargetSmooth(targetPart)
     if hit then
         local targetY = hit.Position.Y + 2.5
         local deadline = os.clock() + 1.5
-        while state.running and os.clock() < deadline do
+        while state.running and state.autoRideGo and state.autoRideMove and os.clock() < deadline do
             local dy = targetY - seat.Position.Y
             if math.abs(dy) <= 0.6 then
                 break
@@ -1723,7 +1723,7 @@ local function moveToTargetSmooth(targetPart)
 
     -- Tahan posisi tegak 0.35 detik agar motor tidak mental/terbalik saat mendarat
     local settleUntil = os.clock() + 0.35
-    while state.running and os.clock() < settleUntil do
+    while state.running and state.autoRideGo and state.autoRideMove and os.clock() < settleUntil do
         bv.Velocity = Vector3.zero
         RunService.Heartbeat:Wait()
     end
@@ -1737,7 +1737,21 @@ local function moveToTargetSmooth(targetPart)
             p.AssemblyAngularVelocity = Vector3.zero
         end
     end
-    task.wait(0.25)
+
+    -- Tunggu sebentar di titik jemput/antar agar penumpang sempat naik/turun
+    if state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent then
+        local arrivedPos = targetPart.Position
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Tiba, menunggu penumpang..."
+        end
+        local waitEnd = os.clock() + 2.2
+        while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent and os.clock() < waitEnd do
+            if (targetPart.Position - arrivedPos).Magnitude > 20 then
+                break
+            end
+            task.wait(0.15)
+        end
+    end
 end
 
 selectJobBtn.MouseButton1Click:Connect(function()
