@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local PathfindingService = game:GetService("PathfindingService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local TeleportService = game:GetService("TeleportService")
@@ -37,6 +38,14 @@ local state = {
     autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 80,
+    autoBarista = false,
+    baristaCleanTables = true,
+    baristaRestock = true,
+    baristaAutoTeleport = true,
+    baristaNoclipWalk = true,
+    baristaWalkSpeed = 28,
+    isBaristaWalking = false,
+    baristaTasksDone = 0,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -701,6 +710,7 @@ local controls = {}
 -- Build Pages
 local mainPage = createTab("Main", "H", "Main Dashboard", "Character enhancements, noclip, walkspeed & player utilities.")
 local farmPage = createTab("Farm", "F", "RideGO Auto Farm", "Auto select RideGO job, go online, accept, pickup & drop-off.")
+local baristaPage = createTab("Barista", "B", "Barista Auto Farm", "Auto pilih team Barista, jalan ke stasiun Cafe, brew, serve, restock & clean meja.")
 local vehiclePage = createTab("Vehicle", "V", "Vehicle Manager", "Auto spawn motor, despawn & quick vehicle controls for DDS.")
 local settingsPage = createTab("Settings", "S", "Settings", "UI keybinds, status & script management.")
 
@@ -774,6 +784,73 @@ rideStatusLbl = makeLabel(rideActionCard, {
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
     Position = UDim2.new(0, 14, 0, 50),
+})
+
+-- Barista Page Controls
+local baristaStatusLbl, baristaStatsLbl
+controls.autoBarista = createToggle(baristaPage, "Auto Barista (Full Otomatis + Gerak)", "Pilih team, ke Cafe, Start Shift, Brew, Serve, Restock & Clean meja", false, function(v)
+    state.autoBarista = v
+    if baristaStatusLbl then
+        baristaStatusLbl.Text = v and "Status: Memulai Auto Barista..." or "Status: Auto Barista berhenti"
+    end
+end)
+
+controls.baristaCleanTables = createToggle(baristaPage, "Auto Clean Meja Kotor", "Otomatis jalan ke Table 1-8 yang kotor dan bersihkan", true, function(v)
+    state.baristaCleanTables = v
+end)
+
+controls.baristaRestock = createToggle(baristaPage, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse saat stok habis", true, function(v)
+    state.baristaRestock = v
+end)
+
+controls.baristaNoclipWalk = createToggle(baristaPage, "Noclip Saat Jalan (Anti Nyangkut)", "Tembus meja/kursi Cafe agar pergerakan karakter lancar", true, function(v)
+    state.baristaNoclipWalk = v
+end)
+
+controls.baristaAutoTeleport = createToggle(baristaPage, "Auto Teleport ke Cafe Jika Jauh", "Jika jarak ke Cafe > 220 studs, teleport ke Cafe lalu jalan otomatis", true, function(v)
+    state.baristaAutoTeleport = v
+end)
+
+controls.baristaWalkSpeed = createSlider(baristaPage, "Kecepatan Jalan Barista (WalkSpeed)", 16, 80, state.baristaWalkSpeed, function(v)
+    state.baristaWalkSpeed = v
+end)
+
+local baristaActionCard = createCard(baristaPage, 96, "Barista Team5 Cafe Shift Teleport")
+local function makeBaristaBtn(text, posScale, offsetX, bg, fg)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.33, -12, 0, 30)
+    btn.Position = UDim2.new(posScale, offsetX, 0, 10)
+    btn.BackgroundColor3 = bg
+    btn.Text = text
+    btn.TextColor3 = fg
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.Parent = baristaActionCard
+    addCorner(btn, 7)
+    addStroke(btn, fg, 1, 0.35)
+    return btn
+end
+
+local baristaTeamBtn = makeBaristaBtn("Pilih Team Barista", 0, 14, THEME.AccentDark, THEME.Accent)
+local baristaTpBtn = makeBaristaBtn("Teleport ke Cafe", 0.33, 6, Color3.fromRGB(24, 42, 58), Color3.fromRGB(96, 165, 250))
+local baristaShiftBtn = makeBaristaBtn("Start Shift", 0.66, -2, Color3.fromRGB(28, 46, 38), THEME.Green)
+
+baristaStatusLbl = makeLabel(baristaActionCard, {
+    Text = "Status: Siap (Aktifkan Auto Barista untuk mulai)",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 48),
+})
+
+baristaStatsLbl = makeLabel(baristaActionCard, {
+    Text = "Aksi selesai: 0 | Team: -",
+    TextColor3 = THEME.Accent,
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 68),
 })
 
 -- Vehicle Page Controls
@@ -969,6 +1046,8 @@ local CONFIG_FILE = "NtoyScript_DDS_Config.json"
 local CONFIG_KEYS = {
     "motorName", "spawnDelay", "autoSpawn",
     "autoRideGo", "autoBridge", "rideSpeed",
+    "autoBarista", "baristaCleanTables", "baristaRestock",
+    "baristaAutoTeleport", "baristaNoclipWalk", "baristaWalkSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
     "antiAfk", "autoRejoin", "privateServerCode",
 }
@@ -980,6 +1059,12 @@ local DEFAULT_CONFIG = {
     autoRideGo = false,
     autoBridge = false,
     rideSpeed = 80,
+    autoBarista = false,
+    baristaCleanTables = true,
+    baristaRestock = true,
+    baristaAutoTeleport = true,
+    baristaNoclipWalk = true,
+    baristaWalkSpeed = 28,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -1166,6 +1251,8 @@ local function cleanup()
     state.running = false
     state.autoSpawn = false
     state.autoRideGo = false
+    state.autoBarista = false
+    state.isBaristaWalking = false
     state.noclip = false
     state.fly = false
     state.antiAfk = false
@@ -1239,8 +1326,9 @@ track(RunService.RenderStepped:Connect(function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
-        if hum.WalkSpeed ~= state.walkSpeed then
-            hum.WalkSpeed = state.walkSpeed
+        local targetWalkSpeed = state.autoBarista and state.baristaWalkSpeed or state.walkSpeed
+        if hum.WalkSpeed ~= targetWalkSpeed then
+            hum.WalkSpeed = targetWalkSpeed
         end
         if hum.JumpPower ~= state.jumpPower then
             hum.JumpPower = state.jumpPower
@@ -2436,6 +2524,541 @@ task.spawn(function()
             end
         else
             state.isAutoMoving = false
+        end
+        task.wait(0.25)
+    end
+end)
+
+-- =========================================================================
+-- Auto Barista + Pergerakan Karakter (Pathfinding + Smooth Walk + Noclip)
+-- =========================================================================
+local CAFE_START_POS = Vector3.new(-4989.8, 5.3, -715.0)
+local CAFE_CENTER_POS = Vector3.new(-5000.0, 5.3, -755.0)
+
+local baristaAssets = ReplicatedStorage:FindFirstChild("BaristaAssets")
+local baristaEventsFolder = baristaAssets and baristaAssets:FindFirstChild("Events")
+local baristaEvent = baristaEventsFolder and baristaEventsFolder:FindFirstChild("BaristaEvent")
+
+local function setBaristaStatus(msg)
+    if baristaStatusLbl and baristaStatusLbl.Parent then
+        baristaStatusLbl.Text = "Status: " .. tostring(msg)
+    end
+end
+
+local function updateBaristaStats()
+    if baristaStatsLbl and baristaStatsLbl.Parent then
+        local teamName = LocalPlayer.Team and LocalPlayer.Team.Name or "None"
+        baristaStatsLbl.Text = string.format("Aksi selesai: %d | Team: %s", state.baristaTasksDone, teamName)
+    end
+end
+
+local function isOnBaristaTeam()
+    local team = LocalPlayer.Team
+    return team ~= nil and string.find(string.lower(team.Name), "barista") ~= nil
+end
+
+local function selectBaristaJob()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return false end
+
+    local teamChanger = pGui:FindFirstChild("TeamChanger")
+    local sections = teamChanger and teamChanger:FindFirstChild("Sections")
+    local scroll = sections and sections:FindFirstChild("ScrollingFrame")
+    local team5 = scroll and scroll:FindFirstChild("Team5")
+    if team5 then
+        clickGuiButton(team5)
+        return true
+    end
+
+    local mainMenu = pGui:FindFirstChild("mainMenuSystem")
+    local baseFrame = mainMenu and mainMenu:FindFirstChild("baseFrame")
+    local playFrame = baseFrame and baseFrame:FindFirstChild("playFrame")
+    local menuScroll = playFrame and playFrame:FindFirstChild("ScrollingFrame")
+    local menuTeam5 = menuScroll and menuScroll:FindFirstChild("teamFiveTeamSelect")
+    if menuTeam5 then
+        clickGuiButton(menuTeam5)
+        return true
+    end
+    return false
+end
+
+local function getBaristaPromptPosition(prompt)
+    if not prompt or not prompt.Parent then return nil end
+    local p = prompt.Parent
+    if p:IsA("Attachment") then
+        return p.WorldPosition
+    elseif p:IsA("BasePart") then
+        return p.Position
+    elseif p:IsA("Model") then
+        local bp = p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart", true)
+        return bp and bp.Position
+    end
+    local anc = prompt:FindFirstAncestorWhichIsA("BasePart")
+    return anc and anc.Position
+end
+
+local function getBaristaCharParts()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    return char, hum, root
+end
+
+local function ensureBaristaStanding()
+    local _, hum = getBaristaCharParts()
+    if hum and hum.SeatPart then
+        hum.Sit = false
+        task.wait(0.25)
+    end
+end
+
+local function teleportBaristaNearPos(pos)
+    local char, hum, root = getBaristaCharParts()
+    if not char or not root then return false end
+    ensureBaristaStanding()
+    pcall(function()
+        LocalPlayer:RequestStreamAroundAsync(pos)
+    end)
+    local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 3.2, 0)) * CFrame.Angles(0, yaw, 0)
+    if hum then
+        hum.PlatformStand = false
+    end
+    return true
+end
+
+local function teleportToBaristaCafe()
+    setBaristaStatus("Teleport ke area Barista Cafe...")
+    teleportBaristaNearPos(CAFE_START_POS)
+    task.wait(0.4)
+end
+
+local function walkBaristaToPosition(targetPos, stopDist, labelText, checkStillValid)
+    local char, hum, root = getBaristaCharParts()
+    if not char or not hum or not root or hum.Health <= 0 then
+        return false
+    end
+    ensureBaristaStanding()
+
+    local maxStop = stopDist or 5.5
+    local startDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+    if startDist <= maxStop then
+        return true
+    end
+
+    if startDist > 220 then
+        if state.baristaAutoTeleport then
+            teleportBaristaNearPos(CAFE_CENTER_POS)
+            task.wait(0.35)
+            char, hum, root = getBaristaCharParts()
+            if not root then return false end
+        else
+            setBaristaStatus("Terlalu jauh dari Cafe (" .. math.floor(startDist) .. " studs)")
+            return false
+        end
+    end
+
+    state.isBaristaWalking = true
+    local savedCollide = {}
+    local stepConn = RunService.Stepped:Connect(function()
+        if not state.running or not state.isBaristaWalking then return end
+        if state.baristaNoclipWalk and char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    if savedCollide[p] == nil then
+                        savedCollide[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                end
+            end
+        end
+    end)
+
+    local function restoreCollide()
+        state.isBaristaWalking = false
+        if stepConn then
+            stepConn:Disconnect()
+            stepConn = nil
+        end
+        for p, was in pairs(savedCollide) do
+            if p and p.Parent then
+                p.CanCollide = was
+            end
+        end
+    end
+
+    local arrived = false
+    local okWalk = pcall(function()
+        local path = PathfindingService:CreatePath({
+            AgentRadius = 2,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            WaypointSpacing = 4,
+        })
+        local okCompute = pcall(function()
+            path:ComputeAsync(root.Position, targetPos)
+        end)
+
+        local waypoints = (okCompute and path.Status == Enum.PathStatus.Success) and path:GetWaypoints() or nil
+        if waypoints and #waypoints > 1 then
+            for i = 2, #waypoints do
+                if not state.running or not state.autoBarista or hum.Health <= 0 then break end
+                if checkStillValid and not checkStillValid() then break end
+
+                local curDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+                if curDist <= maxStop then
+                    arrived = true
+                    break
+                end
+
+                local wp = waypoints[i]
+                if wp.Action == Enum.PathWaypointAction.Jump then
+                    hum.Jump = true
+                end
+
+                hum.WalkSpeed = state.baristaWalkSpeed
+                hum:MoveTo(wp.Position)
+                if labelText then
+                    setBaristaStatus(string.format("%s (%d studs)", labelText, math.floor(curDist)))
+                end
+
+                local wpDeadline = os.clock() + 1.8
+                while state.running and state.autoBarista and hum.Health > 0 and os.clock() < wpDeadline do
+                    if checkStillValid and not checkStillValid() then break end
+                    local wpDist = Vector3.new(wp.Position.X - root.Position.X, 0, wp.Position.Z - root.Position.Z).Magnitude
+                    local totalDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+                    if totalDist <= maxStop then
+                        arrived = true
+                        break
+                    end
+                    if wpDist <= 3.0 then
+                        break
+                    end
+                    hum.WalkSpeed = state.baristaWalkSpeed
+                    hum:MoveTo(wp.Position)
+                    task.wait(0.08)
+                end
+                if arrived then break end
+            end
+        end
+
+        local directDeadline = os.clock() + 6.0
+        local lastProgressPos = root.Position
+        local lastProgressAt = os.clock()
+        while not arrived and state.running and state.autoBarista and hum.Health > 0 and os.clock() < directDeadline do
+            if checkStillValid and not checkStillValid() then break end
+            local distXZ = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+            if distXZ <= maxStop then
+                arrived = true
+                break
+            end
+
+            hum.WalkSpeed = state.baristaWalkSpeed
+            hum:MoveTo(targetPos)
+            if labelText then
+                setBaristaStatus(string.format("%s (%d studs)", labelText, math.floor(distXZ)))
+            end
+
+            if (root.Position - lastProgressPos).Magnitude >= 1.5 then
+                lastProgressPos = root.Position
+                lastProgressAt = os.clock()
+            elseif os.clock() - lastProgressAt >= 1.4 then
+                hum.Jump = true
+                if state.baristaNoclipWalk then
+                    local dir = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z)
+                    local step = dir.Magnitude > 0 and dir.Unit * math.min(dir.Magnitude, 8) or Vector3.zero
+                    root.CFrame = CFrame.new(root.Position + step) * (root.CFrame - root.CFrame.Position)
+                end
+                lastProgressPos = root.Position
+                lastProgressAt = os.clock()
+            end
+            task.wait(0.1)
+        end
+
+        hum:MoveTo(root.Position)
+    end)
+
+    restoreCollide()
+    if not okWalk then return false end
+    local finalDist = root and Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude or 999
+    return arrived or finalDist <= (maxStop + 1.5)
+end
+
+local function triggerBaristaPrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+
+    local usedFire = false
+    if type(fireproximityprompt) == "function" then
+        usedFire = pcall(fireproximityprompt, prompt)
+        task.wait(0.2)
+        if not prompt.Parent or not prompt.Enabled then
+            return true
+        end
+    end
+
+    local hold = math.max(0, prompt.HoldDuration or 0)
+    pcall(function() prompt:InputHoldBegin() end)
+    task.wait(hold + 0.15)
+    pcall(function() prompt:InputHoldEnd() end)
+    task.wait(0.2)
+    return usedFire or not prompt.Enabled
+end
+
+local function equipBaristaToolIfAny()
+    local char, hum = getBaristaCharParts()
+    if not char or not hum then return nil end
+    for _, child in ipairs(char:GetChildren()) do
+        if child:IsA("Tool") then
+            return child
+        end
+    end
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if bp then
+        for _, tool in ipairs(bp:GetChildren()) do
+            if tool:IsA("Tool") then
+                local ln = string.lower(tool.Name)
+                if ln:find("coffee") or ln:find("kopi") or ln:find("cup") or ln:find("latte")
+                    or ln:find("drink") or ln:find("box") or ln:find("supply") or ln:find("crate")
+                    or ln:find("order") or ln:find("tray") or ln:find("espresso") or ln:find("tea") then
+                    pcall(function() hum:EquipTool(tool) end)
+                    return tool
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local lastBaristaUiAt = 0
+local function handleBaristaUiPopups()
+    if os.clock() - lastBaristaUiAt < 0.35 then return false end
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return false end
+
+    local SAFE_WORDS = {
+        "done", "serve", "brew", "make", "finish", "complete",
+        "confirm", "collect", "claim", "got it", "gotit", "continue", "ok", "start"
+    }
+
+    for _, gui in ipairs(pGui:GetChildren()) do
+        if gui:IsA("ScreenGui") and gui.Enabled then
+            local gn = string.lower(gui.Name)
+            if gn:find("barista") or gn:find("coffee") or gn:find("cafe") or gn:find("brew") or gn:find("drink") then
+                for _, desc in ipairs(gui:GetDescendants()) do
+                    if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
+                        local txt = desc:IsA("TextButton") and string.lower(desc.Text) or string.lower(desc.Name)
+                        local nameL = string.lower(desc.Name)
+                        if not txt:find("close") and not txt:find("cancel") and not txt:find("end") and not txt:find("quit") and not txt:find("exit") then
+                            for _, kw in ipairs(SAFE_WORDS) do
+                                if txt:find(kw, 1, true) or nameL:find(kw, 1, true) then
+                                    lastBaristaUiAt = os.clock()
+                                    clickGuiButton(desc)
+                                    return true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+if baristaEvent and baristaEvent:IsA("RemoteEvent") then
+    track(baristaEvent.OnClientEvent:Connect(function(...)
+        local args = { ... }
+        local parts = {}
+        for i, v in ipairs(args) do
+            parts[i] = tostring(v)
+        end
+        print("[NtoyScript BaristaEvent]", table.concat(parts, " | "))
+    end))
+end
+
+local function findNearestDirtyTablePrompt(baristaJob, rootPos)
+    local tables = baristaJob and baristaJob:FindFirstChild("Tables")
+    if not tables then return nil, nil end
+
+    local bestPrompt, bestName, bestDist = nil, nil, math.huge
+    for _, tbl in ipairs(tables:GetChildren()) do
+        local clickPart = tbl:FindFirstChild("ClickPart")
+        local prompt = clickPart and clickPart:FindFirstChild("CleanPrompt")
+        if prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled then
+            local pos = getBaristaPromptPosition(prompt)
+            local d = (pos and rootPos) and (pos - rootPos).Magnitude or 999
+            if d < bestDist then
+                bestDist = d
+                bestPrompt = prompt
+                bestName = tbl.Name
+            end
+        end
+    end
+    return bestPrompt, bestName
+end
+
+local function runBaristaPromptTask(prompt, taskLabel, stopDist)
+    if not prompt or not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+    local pos = getBaristaPromptPosition(prompt)
+    if not pos then return false end
+
+    local reached = walkBaristaToPosition(pos, stopDist or math.max(3.5, math.min((prompt.MaxActivationDistance or 8) - 1.5, 6.5)), taskLabel, function()
+        return prompt.Parent ~= nil and prompt.Enabled
+    end)
+    if not reached or not state.running or not state.autoBarista or not prompt.Enabled then
+        return false
+    end
+
+    equipBaristaToolIfAny()
+    setBaristaStatus(taskLabel .. " (interaksi)...")
+    local ok = triggerBaristaPrompt(prompt)
+    if ok then
+        state.baristaTasksDone += 1
+        updateBaristaStats()
+        task.wait(0.25)
+        equipBaristaToolIfAny()
+    end
+    return ok
+end
+
+baristaTeamBtn.MouseButton1Click:Connect(function()
+    if selectBaristaJob() then
+        setBaristaStatus("Memilih team Barista (Team5)...")
+    else
+        setBaristaStatus("Tombol Team5 tidak ditemukan")
+    end
+end)
+
+baristaTpBtn.MouseButton1Click:Connect(function()
+    teleportToBaristaCafe()
+end)
+
+baristaShiftBtn.MouseButton1Click:Connect(function()
+    local bj = workspace:FindFirstChild("BaristaJob")
+    local interactions = bj and bj:FindFirstChild("Interactions")
+    local startPart = interactions and interactions:FindFirstChild("StartPart")
+    local inner = startPart and startPart:FindFirstChild("StartPart")
+    local prompt = inner and inner:FindFirstChild("JobPrompt")
+    if prompt and prompt.Enabled and string.find(string.lower(prompt.ActionText or ""), "start") then
+        triggerBaristaPrompt(prompt)
+        setBaristaStatus("Shift Barista dimulai!")
+    else
+        setBaristaStatus("Shift sudah aktif atau StartPart belum termuat")
+    end
+end)
+
+local lastBaristaJobAt = 0
+local lastBaristaStandbyAt = 0
+task.spawn(function()
+    while state.running do
+        updateBaristaStats()
+        if state.autoBarista then
+            local okLoop, errLoop = pcall(function()
+                if not isOnBaristaTeam() then
+                    if os.clock() - lastBaristaJobAt >= 1.5 then
+                        lastBaristaJobAt = os.clock()
+                        setBaristaStatus("1. Memilih team Barista...")
+                        selectBaristaJob()
+                    end
+                    task.wait(0.5)
+                    return
+                end
+
+                local _, _, root = getBaristaCharParts()
+                if not root then
+                    task.wait(0.3)
+                    return
+                end
+
+                local cafeDist = (root.Position - CAFE_CENTER_POS).Magnitude
+                if cafeDist > 220 and state.baristaAutoTeleport then
+                    teleportToBaristaCafe()
+                    return
+                end
+
+                pcall(function()
+                    LocalPlayer:RequestStreamAroundAsync(CAFE_CENTER_POS)
+                end)
+
+                local bj = workspace:FindFirstChild("BaristaJob")
+                if not bj then
+                    setBaristaStatus("Menunggu area BaristaJob termuat...")
+                    task.wait(0.5)
+                    return
+                end
+
+                handleBaristaUiPopups()
+                equipBaristaToolIfAny()
+
+                local interactions = bj:FindFirstChild("Interactions")
+                local startPrompt = interactions and interactions:FindFirstChild("StartPart")
+                    and interactions.StartPart:FindFirstChild("StartPart")
+                    and interactions.StartPart.StartPart:FindFirstChild("JobPrompt")
+                local machinePrompt = interactions and interactions:FindFirstChild("MachinePart")
+                    and interactions.MachinePart:FindFirstChild("MachinePart")
+                    and interactions.MachinePart.MachinePart:FindFirstChild("MachinePrompt")
+                local registerPrompt = interactions and interactions:FindFirstChild("RegisterPart")
+                    and interactions.RegisterPart:FindFirstChild("RegisterPart")
+                    and interactions.RegisterPart.RegisterPart:FindFirstChild("RegisterPrompt")
+                local supplyPrompt = interactions and interactions:FindFirstChild("SupplyPart")
+                    and interactions.SupplyPart:FindFirstChild("SupplyPart")
+                    and interactions.SupplyPart.SupplyPart:FindFirstChild("SupplyPrompt")
+
+                if startPrompt and startPrompt.Enabled then
+                    local actLower = string.lower(startPrompt.ActionText or "")
+                    if actLower:find("start") and not actLower:find("end") and not actLower:find("stop") then
+                        runBaristaPromptTask(startPrompt, "Jalan ke Start Shift")
+                        return
+                    end
+                end
+
+                if state.baristaRestock and supplyPrompt and supplyPrompt.Enabled then
+                    runBaristaPromptTask(supplyPrompt, "Jalan ke Warehouse (Restock)")
+                    return
+                end
+
+                if machinePrompt and machinePrompt.Enabled then
+                    runBaristaPromptTask(machinePrompt, "Jalan ke Coffee Machine (Brew)")
+                    handleBaristaUiPopups()
+                    return
+                end
+
+                if registerPrompt and registerPrompt.Enabled then
+                    runBaristaPromptTask(registerPrompt, "Jalan ke Kasir (Serve Order)")
+                    handleBaristaUiPopups()
+                    return
+                end
+
+                if state.baristaCleanTables then
+                    local cleanPrompt, tableName = findNearestDirtyTablePrompt(bj, root.Position)
+                    if cleanPrompt then
+                        runBaristaPromptTask(cleanPrompt, "Jalan ke " .. tostring(tableName) .. " (Bersihkan)")
+                        return
+                    end
+                end
+
+                local standbyPos = (registerPrompt and getBaristaPromptPosition(registerPrompt)) or CAFE_CENTER_POS
+                local distStandby = Vector3.new(standbyPos.X - root.Position.X, 0, standbyPos.Z - root.Position.Z).Magnitude
+                if distStandby > 10 and os.clock() - lastBaristaStandbyAt >= 2.0 then
+                    lastBaristaStandbyAt = os.clock()
+                    walkBaristaToPosition(standbyPos, 7, "Jalan ke posisi standby kasir")
+                else
+                    setBaristaStatus("Standby di Cafe, menunggu order/meja kotor...")
+                end
+            end)
+            if not okLoop then
+                state.isBaristaWalking = false
+                warn("[NtoyScript Barista Error]", errLoop)
+                setBaristaStatus("Error: " .. tostring(errLoop))
+            end
+        else
+            state.isBaristaWalking = false
         end
         task.wait(0.25)
     end
