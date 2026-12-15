@@ -1738,27 +1738,6 @@ local function measureSeatClearance(vehicle, seat)
     return math.clamp(-minLocalY + 0.28, 2.4, 5.5)
 end
 
-local function setModelAnchored(vehicle, char, anchored, savedMap)
-    local function applyModel(model)
-        if not model then return end
-        for _, p in ipairs(model:GetDescendants()) do
-            if p:IsA("BasePart") then
-                if anchored then
-                    if savedMap and savedMap[p] == nil then
-                        savedMap[p] = p.Anchored
-                    end
-                    p.Anchored = true
-                else
-                    local prev = savedMap and savedMap[p]
-                    p.Anchored = (prev ~= nil) and prev or false
-                end
-            end
-        end
-    end
-    applyModel(vehicle)
-    applyModel(char)
-end
-
 local function zeroModelPhysics(vehicle, char)
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if root then
@@ -2125,11 +2104,9 @@ end
 
 local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
     if not seat or not vehicle or not seat.Parent then return false end
-    local savedMap = {}
-    setModelAnchored(vehicle, char, true, savedMap)
+    seat.Anchored = true
     zeroModelPhysics(vehicle, char)
 
-    local landed = false
     for _ = 1, 3 do
         pcall(function()
             LocalPlayer:RequestStreamAroundAsync(destPos)
@@ -2140,21 +2117,15 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
             local landY = hit.Position.Y + seatClearance + 0.25
             teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
             zeroModelPhysics(vehicle, char)
-            landed = true
-            break
+            return true
         end
         task.wait(0.2)
     end
 
-    if not landed then
-        local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
-        teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, destPos.Y + seatClearance + 1.0, destPos.Z), lookDir)
-        zeroModelPhysics(vehicle, char)
-    end
-
-    task.wait(0.15)
-    setModelAnchored(vehicle, char, false, savedMap)
-    return landed
+    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
+    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, destPos.Y + seatClearance + 1.0, destPos.Z), lookDir)
+    zeroModelPhysics(vehicle, char)
+    return false
 end
 
 -- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (jalan 80% -> TP dropoff -> anchor)
@@ -2301,7 +2272,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             requestForwardStream(seat.Position, dirXZ)
         end
 
-        -- Step 7: Jika di bawah motor kosong / terbang (hanya awan), anchor semua lalu teleport mulus ke alas rute di depan
+        -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
         local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
         local aheadDist = math.clamp(moveSpeed * 0.22, 10, 18)
         local needAheadCheck = (horizDist > aheadDist + 6)
@@ -2311,54 +2282,45 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             bv.Velocity = Vector3.zero
             zeroModelPhysics(vehicle, char)
             local wasVoid = (not underHit)
-            local voidAnchorMap = {}
-            setModelAnchored(vehicle, char, true, voidAnchorMap)
+            if wasVoid then
+                seat.Anchored = true
+            end
 
             requestForwardStream(seat.Position, dirXZ)
             local scanMin = wasVoid and 6 or (aheadDist + 2)
             local maxScan = math.min(horizDist, 280)
             local bridgeHit = nil
             if maxScan >= scanMin then
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 45, 200, true)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 35, 150, true)
             end
 
             if not bridgeHit and horizDist > 280 then
-                for _, streamDist in ipairs({ 300, 550, 850 }) do
-                    if streamDist < horizDist then
-                        pcall(function()
-                            LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * streamDist)
-                        end)
-                    end
-                end
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 1200), 14, 60, 240, true)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
             end
 
-            if not bridgeHit and horizDist <= 30 then
-                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 20, 100)
+            if not bridgeHit and horizDist <= 16 then
+                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
             end
 
             if bridgeHit then
                 local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                 local targetSeatPos = Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z)
                 teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, dirXZ)
-                zeroModelPhysics(vehicle, char)
-                task.wait(0.12)
-                setModelAnchored(vehicle, char, false, voidAnchorMap)
+                seat.Anchored = savedSeatAnchor
                 underHit = bridgeHit
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 7. Teleport mulus ke alas rute (" .. math.floor(horizDist) .. " studs)"
+                    rideStatusLbl.Text = "Status: 7. Teleport ke alas depan (" .. math.floor(horizDist) .. " studs)"
                 end
             else
                 if wasVoid then
-                    -- Tetap anchor semua di posisi aman sambil menunggu alas rute termuat; jangan jatuh ke awan
+                    -- Tahan posisi aman di atas tempat sekarang sambil tunggu chunk termuat; jangan terbang di atas void
                     if rideStatusLbl then
-                        rideStatusLbl.Text = "Status: 7. Bawah kosong/awan! Menunggu alas rute..."
+                        rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
                     end
-                    task.wait(0.2)
-                    setModelAnchored(vehicle, char, false, voidAnchorMap)
+                    task.wait(0.18)
                 else
-                    -- Masih ada alas di bawah (`underHit`), lepas anchor & maju pelan mendekati tepi lalu pindai ulang
-                    setModelAnchored(vehicle, char, false, voidAnchorMap)
+                    -- Masih ada alas di bawah (`underHit`), maju pelan mendekati tepi lalu pindai ulang
+                    seat.Anchored = savedSeatAnchor
                     local desiredY = underHit.Position.Y + seatClearance
                     local vy = math.clamp((desiredY - seat.Position.Y) * 6, -15, 15)
                     bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 20), vy, dirXZ.Z * math.min(moveSpeed, 20))
