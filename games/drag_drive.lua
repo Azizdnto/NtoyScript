@@ -1774,13 +1774,13 @@ local function teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, look
     local newSeatCF = CFrame.new(targetSeatPos) * CFrame.Angles(0, yaw, 0)
     vehicle:PivotTo(newSeatCF * seatToPivotLocal)
 
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
-    if root then
-        root.CFrame = seat.CFrame
+    if root and (not hum or hum.SeatPart ~= seat) then
+        root.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
     end
     zeroModelPhysics(vehicle, char)
 
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and hum.SeatPart ~= seat then
         pcall(function()
             seat:Sit(hum)
@@ -2258,10 +2258,39 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local glideActive = false
 
     while state.running and state.autoRideGo and guideTarget.Parent do
-        local curSeat = hum and hum.SeatPart
-        if not curSeat or curSeat ~= seat or not hum or hum.Health <= 0 then
+        if not hum or hum.Health <= 0 or not seat or not seat.Parent then
             reason = "unseated"
             break
+        end
+        local curSeat = hum.SeatPart
+        if curSeat ~= seat then
+            bv.Velocity = Vector3.zero
+            zeroModelPhysics(vehicle, char)
+            local recovered = false
+            local recoverEnd = os.clock() + 0.8
+            while state.running and state.autoRideGo and guideTarget.Parent and hum.Health > 0 and seat.Parent and os.clock() < recoverEnd do
+                if hum.SeatPart == seat then
+                    recovered = true
+                    break
+                end
+                if hum.SeatPart and hum.SeatPart ~= seat then
+                    hum.Sit = false
+                    task.wait(0.08)
+                end
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
+                end
+                pcall(function() seat:Sit(hum) end)
+                task.wait(0.1)
+            end
+            if not recovered and hum.SeatPart ~= seat then
+                reason = "unseated"
+                break
+            end
+            lastProgressAt = os.clock()
         end
 
         setModelNoclip(vehicle, true)
