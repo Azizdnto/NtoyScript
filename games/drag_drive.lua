@@ -2214,23 +2214,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local lastStreamAt = 0
     local lastLogAt = os.clock()
     local savedSeatAnchor = seat.Anchored
-
-    -- Flowchart Pickup: langsung teleport ke 40 studs sebelum titik pickup, lalu jalan pelan ke penumpang
-    if phase == "pickup" and startHoriz > 45 then
-        local dirToPickup = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Unit
-        local prePickupPos = Vector3.new(
-            initialTargetPos.X - dirToPickup.X * 40,
-            initialTargetPos.Y,
-            initialTargetPos.Z - dirToPickup.Z * 40
-        )
-        if rideStatusLbl then
-            rideStatusLbl.Text = "Status: Teleport ke 40 studs sebelum Pickup..."
-        end
-        teleportVehicleSafeToXZ(seat, vehicle, char, prePickupPos, initialTargetPos, groundParams, seatClearance)
-        task.wait(0.25)
-        seat.Anchored = savedSeatAnchor
-    end
-
     local dropoffStartDist = startHoriz
     local didDropoffPreTp = false
 
