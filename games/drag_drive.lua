@@ -2282,7 +2282,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
         -- Dropoff: saat jarak <= 40 studs, rem halus & berhenti dulu 20 detik tanpa mati lalu lanjut jalan ke titik dropoff
-        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 40 and horizDist > stopDist then
+        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 100 and horizDist > stopDist then
             dropoffTrack.pauseDone = true
             pcall(function()
                 hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
