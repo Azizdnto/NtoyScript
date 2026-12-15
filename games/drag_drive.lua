@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
@@ -687,7 +688,16 @@ local function createSlider(parent, titleText, minVal, maxVal, defaultVal, onCha
             sliding = false
         end
     end))
+
+    return {
+        Set = function(v)
+            local clamped = math.clamp(tonumber(v) or minVal, minVal, maxVal)
+            updateFromRatio((clamped - minVal) / math.max(1, maxVal - minVal))
+        end,
+    }
 end
+
+local controls = {}
 
 -- Build Pages
 local mainPage = createTab("Main", "H", "Main Dashboard", "Character enhancements, noclip, walkspeed & player utilities.")
@@ -696,44 +706,44 @@ local vehiclePage = createTab("Vehicle", "V", "Vehicle Manager", "Auto spawn mot
 local settingsPage = createTab("Settings", "S", "Settings", "UI keybinds, status & script management.")
 
 -- Main Page Controls
-createSlider(mainPage, "Walk Speed", 16, 150, state.walkSpeed, function(v)
+controls.walkSpeed = createSlider(mainPage, "Walk Speed", 16, 150, state.walkSpeed, function(v)
     state.walkSpeed = v
 end)
 
-createSlider(mainPage, "Jump Power", 50, 200, state.jumpPower, function(v)
+controls.jumpPower = createSlider(mainPage, "Jump Power", 50, 200, state.jumpPower, function(v)
     state.jumpPower = v
 end)
 
-createToggle(mainPage, "Character Noclip", "Walk through walls and barriers seamlessly", false, function(v)
+controls.noclip = createToggle(mainPage, "Character Noclip", "Walk through walls and barriers seamlessly", false, function(v)
     state.noclip = v
 end)
 
-createToggle(mainPage, "Character Fly", "Fly in any direction using camera look angles", false, function(v)
+controls.fly = createToggle(mainPage, "Character Fly", "Fly in any direction using camera look angles", false, function(v)
     state.fly = v
 end)
 
-createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed, function(v)
+controls.flySpeed = createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed, function(v)
     state.flySpeed = v
 end)
 
 -- Farm (RideGO) Page Controls
 local rideStatusLbl
-createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis pilih job, Go Online, terima order & klik Done", false, function(v)
+controls.autoRideGo = createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis pilih job, Go Online, terima order & klik Done", false, function(v)
     state.autoRideGo = v
     if rideStatusLbl then
         rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
     end
 end)
 
-createToggle(farmPage, "Anti-Jurang & Lompat Celah Depan", "Opsional (untuk nyetir manual): berhenti & lompat celah di depan", false, function(v)
+controls.autoBridge = createToggle(farmPage, "Anti-Jurang & Lompat Celah Depan", "Opsional (untuk nyetir manual): berhenti & lompat celah di depan", false, function(v)
     state.autoBridge = v
 end)
 
-createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gerakkan motor ke titik jemput/antar (jangan terlalu cepat)", false, function(v)
+controls.autoRideMove = createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gerakkan motor ke titik jemput/antar (jangan terlalu cepat)", false, function(v)
     state.autoRideMove = v
 end)
 
-createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 120, state.rideSpeed, function(v)
+controls.rideSpeed = createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 120, state.rideSpeed, function(v)
     state.rideSpeed = v
 end)
 
@@ -826,14 +836,14 @@ local function despawnMotor()
     end
 end
 
-createToggle(vehiclePage, "Auto Spawn Motor", "Otomatis memanggil SpawnCar sesuai interval delay", false, function(v)
+controls.autoSpawn = createToggle(vehiclePage, "Auto Spawn Motor", "Otomatis memanggil SpawnCar sesuai interval delay", false, function(v)
     state.autoSpawn = v
     if vehicleStatusLbl then
         vehicleStatusLbl.Text = v and ("Status: Auto Spawn aktif (" .. state.motorName .. ")") or "Status: Auto Spawn berhenti"
     end
 end)
 
-createSlider(vehiclePage, "Auto Spawn Delay (Detik)", 1, 10, state.spawnDelay, function(v)
+controls.spawnDelay = createSlider(vehiclePage, "Auto Spawn Delay (Detik)", 1, 10, state.spawnDelay, function(v)
     state.spawnDelay = v
 end)
 
@@ -879,14 +889,14 @@ vehicleStatusLbl = makeLabel(actionCard, {
 
 -- Settings Page
 local applyAntiAfk
-createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", true, function(v)
+controls.antiAfk = createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", true, function(v)
     state.antiAfk = v
     if applyAntiAfk then
         pcall(applyAntiAfk, v)
     end
 end)
 
-createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", false, function(v)
+controls.autoRejoin = createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", false, function(v)
     state.autoRejoin = v
 end)
 
@@ -959,6 +969,173 @@ if getPsCodeRemote and getPsCodeRemote:IsA("RemoteEvent") then
         end
     end))
 end
+
+local CONFIG_FILE = "NtoyScript_DDS_Config.json"
+local CONFIG_KEYS = {
+    "motorName", "spawnDelay", "autoSpawn",
+    "autoRideGo", "autoBridge", "autoRideMove", "rideSpeed",
+    "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
+    "antiAfk", "autoRejoin", "privateServerCode",
+}
+
+local DEFAULT_CONFIG = {
+    motorName = "Yamahax-MioSporty",
+    spawnDelay = 2,
+    autoSpawn = false,
+    autoRideGo = false,
+    autoBridge = false,
+    autoRideMove = false,
+    rideSpeed = 80,
+    walkSpeed = 16,
+    jumpPower = 50,
+    noclip = false,
+    fly = false,
+    flySpeed = 60,
+    antiAfk = true,
+    autoRejoin = false,
+    privateServerCode = "",
+}
+
+local cfgCard = createCard(settingsPage, 92, "Save Load Reset Config Settings")
+makeLabel(cfgCard, {
+    Text = "Config Manager (Save / Load Settingan)",
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 8),
+})
+
+local saveCfgBtn = Instance.new("TextButton")
+saveCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
+saveCfgBtn.Position = UDim2.new(0, 14, 0, 32)
+saveCfgBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
+saveCfgBtn.Text = "Save Config"
+saveCfgBtn.TextColor3 = THEME.Green
+saveCfgBtn.Font = Enum.Font.GothamBold
+saveCfgBtn.TextSize = 12
+saveCfgBtn.Parent = cfgCard
+addCorner(saveCfgBtn, 6)
+addStroke(saveCfgBtn, THEME.Green, 1, 0.4)
+
+local loadCfgBtn = Instance.new("TextButton")
+loadCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
+loadCfgBtn.Position = UDim2.new(0.33, 6, 0, 32)
+loadCfgBtn.BackgroundColor3 = THEME.AccentDark
+loadCfgBtn.Text = "Load Config"
+loadCfgBtn.TextColor3 = THEME.Accent
+loadCfgBtn.Font = Enum.Font.GothamBold
+loadCfgBtn.TextSize = 12
+loadCfgBtn.Parent = cfgCard
+addCorner(loadCfgBtn, 6)
+addStroke(loadCfgBtn, THEME.Accent, 1, 0.3)
+
+local resetCfgBtn = Instance.new("TextButton")
+resetCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
+resetCfgBtn.Position = UDim2.new(0.66, -2, 0, 32)
+resetCfgBtn.BackgroundColor3 = Color3.fromRGB(52, 26, 30)
+resetCfgBtn.Text = "Reset Default"
+resetCfgBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
+resetCfgBtn.Font = Enum.Font.GothamBold
+resetCfgBtn.TextSize = 12
+resetCfgBtn.Parent = cfgCard
+addCorner(resetCfgBtn, 6)
+addStroke(resetCfgBtn, Color3.fromRGB(248, 113, 113), 1, 0.4)
+
+local cfgStatusLbl = makeLabel(cfgCard, {
+    Text = "Status: Belum ada aksi config",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 68),
+})
+
+local function applyConfigTable(tbl)
+    if type(tbl) ~= "table" then return end
+    for _, k in ipairs(CONFIG_KEYS) do
+        local v = tbl[k]
+        if v ~= nil then
+            if k == "motorName" then
+                state.motorName = tostring(v)
+                if motorBox and motorBox.Parent then
+                    motorBox.Text = state.motorName
+                end
+            elseif k == "privateServerCode" then
+                state.privateServerCode = tostring(v)
+                env.NtoyScriptPSCode = state.privateServerCode
+                if psBox and psBox.Parent then
+                    psBox.Text = state.privateServerCode
+                end
+            elseif controls[k] and type(controls[k].Set) == "function" then
+                controls[k].Set(v)
+            end
+        end
+    end
+end
+
+local function saveConfig()
+    local data = {}
+    for _, k in ipairs(CONFIG_KEYS) do
+        data[k] = state[k]
+    end
+    env.NtoyScriptSavedConfig = data
+
+    local okJson, encoded = pcall(function()
+        return HttpService:JSONEncode(data)
+    end)
+    if okJson and type(writefile) == "function" then
+        local okWrite = pcall(writefile, CONFIG_FILE, encoded)
+        if okWrite then
+            cfgStatusLbl.Text = "Status: Tersimpan ke " .. CONFIG_FILE
+            return true
+        end
+    end
+    cfgStatusLbl.Text = "Status: Tersimpan di memori sesi (writefile tidak tersedia)"
+    return true
+end
+
+local function loadConfig(silentIfMissing)
+    local loaded = nil
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local okExists, exists = pcall(isfile, CONFIG_FILE)
+        if okExists and exists then
+            local okRead, raw = pcall(readfile, CONFIG_FILE)
+            if okRead and type(raw) == "string" and raw ~= "" then
+                local okDec, decoded = pcall(function()
+                    return HttpService:JSONDecode(raw)
+                end)
+                if okDec and type(decoded) == "table" then
+                    loaded = decoded
+                end
+            end
+        end
+    end
+    if not loaded and type(env.NtoyScriptSavedConfig) == "table" then
+        loaded = env.NtoyScriptSavedConfig
+    end
+
+    if loaded then
+        applyConfigTable(loaded)
+        cfgStatusLbl.Text = "Status: Settingan berhasil dimuat!"
+        return true
+    elseif not silentIfMissing then
+        cfgStatusLbl.Text = "Status: File config belum ada, klik Save dulu"
+    end
+    return false
+end
+
+saveCfgBtn.MouseButton1Click:Connect(function()
+    pcall(saveConfig)
+end)
+
+loadCfgBtn.MouseButton1Click:Connect(function()
+    pcall(loadConfig, false)
+end)
+
+resetCfgBtn.MouseButton1Click:Connect(function()
+    applyConfigTable(DEFAULT_CONFIG)
+    cfgStatusLbl.Text = "Status: Direset ke default"
+end)
 
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
 makeLabel(infoCard, {
@@ -1812,6 +1989,7 @@ track(LocalPlayer.Idled:Connect(function()
 end))
 
 applyAntiAfk(state.antiAfk)
+pcall(loadConfig, true)
 
 switchTab("Main")
 
