@@ -2260,39 +2260,10 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             dropoffTrack.key = targetKey
             dropoffTrack.startPos = seat.Position
             dropoffTrack.totalDistance = startHoriz
-            dropoffTrack.teleportDone = false
-            dropoffTrack.pauseDone = false
+            dropoffTrack.teleportDone = true
+            dropoffTrack.pauseDone = true
         end
         dropoffStartDist = dropoffTrack.totalDistance
-
-        -- Dropoff: teleport 30% dari total jarak studs yang diterima menuju titik dropoff
-        if not dropoffTrack.teleportDone and startHoriz > 20 then
-            dropoffTrack.teleportDone = true
-            local dirToDropoff = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Unit
-            local tpDist = startHoriz * TELEPORT_PROGRESS
-            local preDropoffPos = Vector3.new(
-                seat.Position.X + dirToDropoff.X * tpDist,
-                initialTargetPos.Y,
-                seat.Position.Z + dirToDropoff.Z * tpDist
-            )
-            if rideStatusLbl then
-                rideStatusLbl.Text = string.format("Status: Teleport 30%% (%d/%d studs) menuju Dropoff...", math.floor(tpDist), math.floor(startHoriz))
-            end
-            local landedOnGround = teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, initialTargetPos, groundParams, seatClearance)
-            if not landedOnGround then
-                if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: Area TP kosong/bolong, mencari alas sesuai rute Dropoff..."
-                end
-                local routeHit = findSafeRouteGroundForDropoff(preDropoffPos, initialTargetPos, groundParams, 900)
-                if routeHit then
-                    local lookDir = Vector3.new(initialTargetPos.X - routeHit.Position.X, 0, initialTargetPos.Z - routeHit.Position.Z)
-                    local safePos = Vector3.new(routeHit.Position.X, routeHit.Position.Y + seatClearance + 0.25, routeHit.Position.Z)
-                    teleportVehicleToSeatPos(vehicle, seat, char, safePos, lookDir)
-                end
-            end
-            task.wait(0.25)
-            seat.Anchored = savedSeatAnchor
-        end
     else
         dropoffTrack.key = nil
         dropoffTrack.startPos = nil
