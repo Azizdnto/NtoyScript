@@ -2433,14 +2433,14 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 requestForwardStream(seat.Position, dirXZ)
 
                 local bridgeHit = nil
-                local maxScan = math.min(horizDist, 450)
-                if maxScan >= 6 then
-                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, maxScan, 10, 45, 180, true)
+                local firstCap = math.min(horizDist, 450)
+                if firstCap >= 6 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, firstCap, 10, 45, 180, true)
                 end
                 if not bridgeHit and horizDist > 450 then
-                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 900), 16, 45, 180, true)
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 460, horizDist, 24, 45, 180, true)
                 end
-                if not bridgeHit and horizDist <= 16 then
+                if not bridgeHit then
                     bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
                 end
 
