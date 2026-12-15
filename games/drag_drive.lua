@@ -2136,6 +2136,7 @@ local dropoffTrack = {
     startPos = nil,
     totalDistance = 0,
     teleportDone = false,
+    pauseDone = false,
 }
 
 -- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (20% -> TP sisa 1000 studs -> lanjut jalan)
@@ -2221,6 +2222,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             dropoffTrack.startPos = seat.Position
             dropoffTrack.totalDistance = startHoriz
             dropoffTrack.teleportDone = false
+            dropoffTrack.pauseDone = false
         end
         dropoffStartDist = dropoffTrack.totalDistance
 
@@ -2245,6 +2247,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         dropoffTrack.startPos = nil
         dropoffTrack.totalDistance = 0
         dropoffTrack.teleportDone = false
+        dropoffTrack.pauseDone = false
     end
 
     local lastProgressDist = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
@@ -2277,6 +2280,27 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
+
+        -- Dropoff: saat jarak <= 20 studs, berhenti dulu 10 detik lalu lanjut jalan ke titik dropoff
+        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 20 and horizDist > stopDist then
+            dropoffTrack.pauseDone = true
+            bv.Velocity = Vector3.zero
+            zeroModelPhysics(vehicle, char)
+            seat.Anchored = true
+            local pauseEnd = os.clock() + 10
+            while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < pauseEnd do
+                if rideStatusLbl then
+                    local remainSec = math.max(1, math.ceil(pauseEnd - os.clock()))
+                    rideStatusLbl.Text = string.format("Status: Berhenti di %d studs (%ds) sebelum Dropoff...", math.floor(horizDist), remainSec)
+                end
+                bv.Velocity = Vector3.zero
+                zeroModelPhysics(vehicle, char)
+                task.wait(0.2)
+            end
+            seat.Anchored = savedSeatAnchor
+            lastProgressDist = horizDist
+            lastProgressAt = os.clock()
+        end
 
         bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
@@ -2456,6 +2480,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         dropoffTrack.startPos = nil
         dropoffTrack.totalDistance = 0
         dropoffTrack.teleportDone = false
+        dropoffTrack.pauseDone = false
     end
     state.isAutoMoving = false
     local endTarget = guideTarget.Parent and getTargetPos(guideTarget) or initialTargetPos
@@ -2656,6 +2681,7 @@ task.spawn(function()
                     dropoffTrack.startPos = nil
                     dropoffTrack.totalDistance = 0
                     dropoffTrack.teleportDone = false
+                    dropoffTrack.pauseDone = false
                     if app then
                         tryAcceptOrderOverlay(app)
                     end
