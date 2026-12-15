@@ -34,7 +34,7 @@ local state = {
     spawnDelay = 2,
     autoRideGo = false,
     autoRideMove = false,
-    autoBridge = true,
+    autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 35,
     walkSpeed = 16,
@@ -725,7 +725,7 @@ createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis p
     end
 end)
 
-createToggle(farmPage, "Anti-Jurang & Lompat Celah Depan", "Berhenti di tepi kosong & teleport ke jalan di seberang jika sudah ada", true, function(v)
+createToggle(farmPage, "Anti-Jurang & Lompat Celah Depan", "Opsional (untuk nyetir manual): berhenti & lompat celah di depan", false, function(v)
     state.autoBridge = v
 end)
 
@@ -1440,6 +1440,7 @@ local function moveToTargetSmooth(targetPart)
         setModelNoclip(getPassenger(), true)
     end)
 
+    local lastStreamAt = 0
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat then
@@ -1462,59 +1463,25 @@ local function moveToTargetSmooth(targetPart)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
+        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
-        -- Cek permukaan di ketinggian motor (+4 studs), atau jalan naik (+18 studs) jika ada tanjakan/jembatan
-        local chosenDir, chosenHit = nil, nil
-        for _, angleDeg in ipairs({ 0, 35, -35 }) do
-            local rad = math.rad(angleDeg)
-            local cosA, sinA = math.cos(rad), math.sin(rad)
-            local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
-            local probePos = seat.Position + testDir * math.min(6, horizDist)
-            local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 4, 0), Vector3.new(0, -250, 0), groundParams)
-            if not hitProbe then
-                local highProbe = workspace:Raycast(probePos + Vector3.new(0, 18, 0), Vector3.new(0, -250, 0), groundParams)
-                if highProbe and highProbe.Position.Y <= seat.Position.Y + 16 then
-                    hitProbe = highProbe
-                end
-            end
-            if hitProbe then
-                chosenDir = testDir
-                chosenHit = hitProbe
-                break
-            end
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Terbang ke tujuan (" .. math.floor(horizDist) .. " studs)"
         end
 
-        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 4, 0), Vector3.new(0, -250, 0), groundParams)
-
-        if not chosenHit or not underHit then
-            bv.Velocity = Vector3.zero
-            if state.autoBridge then
-                tryBridgeAcrossGap(seat, vehicle, char, dirXZ, groundParams, underHit)
-                task.wait(0.25)
-            else
-                if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: Tepi map! Arahkan motor ke jalan"
-                end
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
-                end)
-                task.wait(0.25)
-            end
-        else
-            if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Bergerak (" .. math.floor(horizDist) .. " studs)"
-            end
-            bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
-            local safeGroundY = math.max(chosenHit.Position.Y, underHit.Position.Y)
-            local dest = Vector3.new(
-                seat.Position.X + chosenDir.X * math.min(8, horizDist),
-                safeGroundY + 4,
-                seat.Position.Z + chosenDir.Z * math.min(8, horizDist)
-            )
-            local diff = dest - seat.Position
-            local moveSpeed = math.clamp(horizDist * 2, 10, state.rideSpeed)
-            bv.Velocity = diff.Unit * moveSpeed
+        -- Bantu stream map tujuan setiap 0.5 detik selama terbang
+        if horizDist > 20 and (os.clock() - lastStreamAt >= 0.5) then
+            lastStreamAt = os.clock()
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
+            end)
         end
+
+        local cruiseY = (horizDist > 18) and math.max(targetPos.Y + 10, seat.Position.Y) or (targetPos.Y + 5)
+        local dest = Vector3.new(targetPos.X, cruiseY, targetPos.Z)
+        local diff = dest - seat.Position
+        local moveSpeed = math.clamp(diff.Magnitude * 2, 10, state.rideSpeed)
+        bv.Velocity = diff.Unit * moveSpeed
     end
 
     -- Perlambat & ratakan motor di atas permukaan jalan sebelum melepas fisika
