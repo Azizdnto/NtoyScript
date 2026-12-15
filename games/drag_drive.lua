@@ -807,7 +807,7 @@ controls.baristaNoclipWalk = createToggle(baristaPage, "Noclip Saat Jalan (Opsio
     state.baristaNoclipWalk = v
 end)
 
-controls.baristaAutoTeleport = createToggle(baristaPage, "Auto ke Cafe Naik Motor (Jika Jauh)", "Otomatis spawn & kendarai motor ke Cafe jika jarak > 220 studs (anti-kick)", true, function(v)
+controls.baristaAutoTeleport = createToggle(baristaPage, "Auto Teleport Halus ke Cafe (Jika Jauh)", "Teleport bertahap & halus ke Cafe jika jarak > 220 studs sebelum ambil job", true, function(v)
     state.baristaAutoTeleport = v
 end)
 
@@ -832,7 +832,7 @@ local function makeBaristaBtn(text, posScale, offsetX, bg, fg)
 end
 
 local baristaTeamBtn = makeBaristaBtn("Pilih Team Barista", 0, 14, THEME.AccentDark, THEME.Accent)
-local baristaTpBtn = makeBaristaBtn("Naik Motor ke Cafe", 0.33, 6, Color3.fromRGB(24, 42, 58), Color3.fromRGB(96, 165, 250))
+local baristaTpBtn = makeBaristaBtn("Teleport ke Cafe", 0.33, 6, Color3.fromRGB(24, 42, 58), Color3.fromRGB(96, 165, 250))
 local baristaShiftBtn = makeBaristaBtn("Start Shift", 0.66, -2, Color3.fromRGB(28, 46, 38), THEME.Green)
 
 baristaStatusLbl = makeLabel(baristaActionCard, {
@@ -2612,122 +2612,85 @@ local function ensureBaristaStanding()
     end
 end
 
-local function travelToBaristaCafeByMotor(isManual)
-    local travelling = true
-    local function canContinue()
-        if not state.running then return false end
-        if isManual then return travelling end
-        return state.autoBarista
-    end
-
-    setBaristaStatus("Menyiapkan motor untuk menuju Cafe...")
-    local seat, vehicle = ensureSeatedDriverSeat(canContinue)
+-- Teleport halus bertahap ke Cafe (tidak loncat sekaligus / tidak grasak-grusuk)
+local function smoothTeleportToCafe(isManual)
     local char, hum, root = getBaristaCharParts()
-    if not seat or not vehicle or not char or not hum or not root then
-        setBaristaStatus("Motor belum siap, silakan naik motor lalu coba lagi")
+    if not char or not hum or not root then
         return false
     end
 
-    local savedCollide = {}
-    local function setModelNoclip(model, enabled)
-        if not model then return end
-        for _, p in ipairs(model:GetDescendants()) do
-            if p:IsA("BasePart") then
-                if enabled then
-                    if savedCollide[p] == nil then
-                        savedCollide[p] = p.CanCollide
-                    end
-                    p.CanCollide = false
-                elseif savedCollide[p] ~= nil then
-                    p.CanCollide = savedCollide[p]
-                end
-            end
-        end
-    end
+    ensureBaristaStanding()
+    char, hum, root = getBaristaCharParts()
+    if not root then return false end
 
-    local bv = Instance.new("BodyVelocity")
-    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-    bv.Velocity = Vector3.zero
-    bv.Parent = seat
+    setBaristaStatus("Menyiapkan teleport halus ke Cafe...")
+    local savedAnchor = root.Anchored
+    root.Anchored = true
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    task.wait(0.25)
 
-    local bg = Instance.new("BodyGyro")
-    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    bg.P = 9e4
-    bg.CFrame = seat.CFrame
-    bg.Parent = seat
-
-    local groundParams = buildGroundParams(vehicle, char)
-    local seatClearance = measureSeatClearance(vehicle, seat)
-    local lastStreamAt = 0
+    local stepSize = 70
+    local stepDelay = 0.10
+    local lastStreamDist = math.huge
     local arrived = false
 
-    state.isAutoMoving = true
-    local stepConn = RunService.Stepped:Connect(function()
-        setModelNoclip(vehicle, true)
-        setModelNoclip(char, true)
-    end)
-
-    while canContinue() do
-        if hum.SeatPart ~= seat or hum.Health <= 0 then
+    while state.running and (isManual or state.autoBarista) do
+        char, hum, root = getBaristaCharParts()
+        if not root or not hum or hum.Health <= 0 then
             break
         end
-        RunService.Heartbeat:Wait()
 
-        local horizDiff = Vector3.new(CAFE_START_POS.X - seat.Position.X, 0, CAFE_START_POS.Z - seat.Position.Z)
-        local horizDist = horizDiff.Magnitude
-        if horizDist <= 18 then
+        local diffXZ = Vector3.new(CAFE_START_POS.X - root.Position.X, 0, CAFE_START_POS.Z - root.Position.Z)
+        local distXZ = diffXZ.Magnitude
+        if distXZ <= 12 then
             arrived = true
             break
         end
 
-        local dirXZ = horizDiff.Unit
-        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
-        local moveSpeed = (horizDist < 45) and math.clamp(horizDist * 1.3, 12, 45) or state.rideSpeed
-        setBaristaStatus(string.format("Naik motor ke Cafe (%d studs)...", math.floor(horizDist)))
-
-        if os.clock() - lastStreamAt >= 0.4 then
-            lastStreamAt = os.clock()
-            requestForwardStream(seat.Position, dirXZ)
+        if math.abs(lastStreamDist - distXZ) >= 350 or distXZ <= 180 then
+            lastStreamDist = distXZ
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(root.Position + diffXZ.Unit * math.min(distXZ, 140))
+            end)
         end
 
-        local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
-        if not underHit then
-            bv.Velocity = Vector3.zero
-            zeroModelPhysics(vehicle, char)
-            requestForwardStream(seat.Position, dirXZ)
-            local bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 8, math.min(horizDist, 280), 8, 35, 150, true)
-            if bridgeHit then
-                local tpY = bridgeHit.Position.Y + seatClearance + 0.25
-                teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
-                underHit = bridgeHit
-            else
-                task.wait(0.18)
-            end
+        local hopDist = math.min(distXZ, stepSize)
+        local nextPosXZ = root.Position + diffXZ.Unit * hopDist
+        local hoverY = math.max(root.Position.Y, CAFE_START_POS.Y + 18)
+        if distXZ <= stepSize + 15 then
+            hoverY = CAFE_START_POS.Y + 6
         end
 
-        if underHit then
-            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
-            local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
-            local desiredY = groundY + seatClearance
-            local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
-            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
-        end
+        local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = CFrame.new(nextPosXZ.X, hoverY, nextPosXZ.Z) * CFrame.Angles(0, yaw, 0)
+        setBaristaStatus(string.format("Teleport halus ke Cafe (%d studs)...", math.floor(distXZ)))
+        task.wait(stepDelay)
     end
 
-    travelling = false
-    bv.Velocity = Vector3.zero
-    if stepConn then stepConn:Disconnect() end
-    zeroModelPhysics(vehicle, char)
-    setModelNoclip(vehicle, false)
-    setModelNoclip(char, false)
-    bv:Destroy()
-    bg:Destroy()
-    state.isAutoMoving = false
+    char, hum, root = getBaristaCharParts()
+    if root then
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(CAFE_START_POS)
+        end)
+        local gp = buildGroundParams(nil, char)
+        local groundHit = findGroundAt(CAFE_START_POS, CAFE_START_POS.Y, gp, 14, 45)
+        local landY = groundHit and (groundHit.Position.Y + 3.2) or (CAFE_START_POS.Y + 3.2)
+        local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = CFrame.new(CAFE_START_POS.X, landY, CAFE_START_POS.Z) * CFrame.Angles(0, yaw, 0)
+        if hum then
+            hum.PlatformStand = false
+        end
+        task.wait(0.3)
+        root.Anchored = savedAnchor
+    end
 
-    if arrived and hum and hum.SeatPart then
-        setBaristaStatus("Tiba di Cafe! Turun dari motor...")
-        hum.Sit = false
-        task.wait(0.35)
+    if arrived then
+        setBaristaStatus("Tiba di Cafe! Menstabilkan posisi...")
     end
     return arrived
 end
@@ -2747,7 +2710,7 @@ local function walkBaristaToPosition(targetPos, stopDist, labelText, checkStillV
 
     if startDist > 220 then
         if state.baristaAutoTeleport then
-            travelToBaristaCafeByMotor(false)
+            smoothTeleportToCafe(false)
             task.wait(0.35)
             char, hum, root = getBaristaCharParts()
             if not root then return false end
@@ -3028,7 +2991,7 @@ baristaTpBtn.MouseButton1Click:Connect(function()
     if manualCafeTripActive then return end
     manualCafeTripActive = true
     task.spawn(function()
-        pcall(travelToBaristaCafeByMotor, true)
+        pcall(smoothTeleportToCafe, true)
         manualCafeTripActive = false
     end)
 end)
@@ -3061,13 +3024,13 @@ task.spawn(function()
                     return
                 end
 
-                -- 1. Jika masih jauh dari Cafe, pergi ke Cafe naik motor dulu SEBELUM ambil job Barista
+                -- 1. Jika masih jauh dari Cafe, teleport halus bertahap ke Cafe dulu SEBELUM ambil job Barista
                 local cafeDist = (root.Position - CAFE_CENTER_POS).Magnitude
                 if cafeDist > 220 then
                     if state.baristaAutoTeleport then
-                        travelToBaristaCafeByMotor(false)
+                        smoothTeleportToCafe(false)
                     else
-                        setBaristaStatus("Pergi ke Cafe (-4990, -715) dulu atau klik Naik Motor ke Cafe")
+                        setBaristaStatus("Pergi ke Cafe (-4990, -715) dulu atau klik Teleport ke Cafe")
                         task.wait(0.6)
                     end
                     return
