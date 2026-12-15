@@ -2125,9 +2125,17 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
     zeroModelPhysics(vehicle, char)
 
     for _ = 1, 3 do
-        pcall(function()
-            LocalPlayer:RequestStreamAroundAsync(destPos)
+        local streamDone = false
+        task.spawn(function()
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(destPos)
+            end)
+            streamDone = true
         end)
+        local streamDeadline = os.clock() + 0.5
+        while state.running and not streamDone and os.clock() < streamDeadline do
+            task.wait(0.05)
+        end
         local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
         if hit then
             local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
