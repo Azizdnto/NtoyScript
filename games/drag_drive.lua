@@ -2479,23 +2479,15 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     if innerHit then
                         landHit = innerHit
                     end
-                    -- Netralkan momentum sebelum & sesudah mendarat agar tidak kena fall/crash damage
-                    pcall(function()
-                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-                        hum.PlatformStand = false
-                    end)
-                    bv.Velocity = Vector3.zero
-                    seat.Anchored = true
-                    zeroModelPhysics(vehicle, char)
-                    local tpY = landHit.Position.Y + seatClearance + 0.55
-                    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(landHit.Position.X, tpY, landHit.Position.Z), dirXZ)
-                    zeroModelPhysics(vehicle, char)
-                    RunService.Heartbeat:Wait()
-                    seat.Anchored = false
-                    zeroModelPhysics(vehicle, char)
-                    local safeSpd = math.min(moveSpeed, 25)
-                    bv.Velocity = Vector3.new(dirXZ.X * safeSpd, 0, dirXZ.Z * safeSpd)
+                    -- Pindahkan mulus tanpa reset kecepatan (zeroModelPhysics) dan tanpa anchor agar tidak memicu crash/fall damage
+                    local curPivot = vehicle:GetPivot()
+                    local seatToPivotLocal = seat.CFrame:ToObjectSpace(curPivot)
+                    local lookCF = CFrame.lookAt(Vector3.zero, dirXZ)
+                    local _, yaw, _ = lookCF:ToEulerAnglesYXZ()
+                    local tpY = landHit.Position.Y + seatClearance + 0.35
+                    local newSeatCF = CFrame.new(Vector3.new(landHit.Position.X, tpY, landHit.Position.Z)) * CFrame.Angles(0, yaw, 0)
+                    vehicle:PivotTo(newSeatCF * seatToPivotLocal)
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
                 else
                     bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
                 end
