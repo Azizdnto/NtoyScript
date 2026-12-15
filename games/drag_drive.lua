@@ -2104,27 +2104,30 @@ end
 
 local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
     if not seat or not vehicle or not seat.Parent then return false end
+    local savedAnchor = seat.Anchored
     seat.Anchored = true
     zeroModelPhysics(vehicle, char)
 
-    for _ = 1, 3 do
+    local deadline = os.clock() + 3.0
+    while state.running and os.clock() < deadline do
         pcall(function()
             LocalPlayer:RequestStreamAroundAsync(destPos)
         end)
-        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 160)
         if hit then
             local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
             local landY = hit.Position.Y + seatClearance + 0.25
             teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
             zeroModelPhysics(vehicle, char)
+            task.wait(0.15)
+            seat.Anchored = savedAnchor
             return true
         end
-        task.wait(0.2)
+        task.wait(0.25)
     end
 
-    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
-    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, destPos.Y + seatClearance + 1.0, destPos.Z), lookDir)
-    zeroModelPhysics(vehicle, char)
+    -- Jangan teleport ke ruang kosong/void jika alas tujuan belum ter-stream
+    seat.Anchored = savedAnchor
     return false
 end
 
@@ -2204,6 +2207,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
     local dropoffStartDist = startHoriz
     local didDropoffPreTp = false
+    local lastDropoffTpTry = 0
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2233,12 +2237,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
         -- Flowchart Dropoff: jalan sampai >= 20% jarak ditempuh (sisa <= 80% studs), lalu teleport ke 35 studs sebelum dropoff & masuk perlahan
-        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 then
+        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 and (os.clock() - lastDropoffTpTry >= 1.5) then
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
             if traveledPct >= 0.20 then
-                didDropoffPreTp = true
+                lastDropoffTpTry = os.clock()
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 20% tercapai! Teleport ke dekat Dropoff..."
+                    rideStatusLbl.Text = "Status: 20% tercapai! Memuat & teleport ke dekat Dropoff..."
                 end
                 bv.Velocity = Vector3.zero
                 local preDropoffPos = Vector3.new(
@@ -2246,12 +2250,15 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     targetPos.Y,
                     targetPos.Z - dirXZ.Z * 35
                 )
-                teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
-                task.wait(0.25)
-                seat.Anchored = savedSeatAnchor
-                horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
-                horizDist = horizDiff.Magnitude
-                dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
+                local okTp = teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
+                if okTp then
+                    didDropoffPreTp = true
+                    task.wait(0.2)
+                    seat.Anchored = savedSeatAnchor
+                    horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
+                    horizDist = horizDiff.Magnitude
+                    dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
+                end
             end
         end
 
@@ -2312,11 +2319,17 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
 
             if not bridgeHit and horizDist > 280 then
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
+                pcall(function()
+                    LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 260)
+                end)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 550), 12, 45, 200, true)
             end
 
-            if not bridgeHit and horizDist <= 16 then
-                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
+            if not bridgeHit and horizDist <= 60 then
+                pcall(function()
+                    LocalPlayer:RequestStreamAroundAsync(targetPos)
+                end)
+                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 20, 100)
             end
 
             if bridgeHit then
