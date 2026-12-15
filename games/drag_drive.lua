@@ -1704,11 +1704,11 @@ local function moveToTargetSmooth(targetPart)
         bv.Velocity = diff.Unit * moveSpeed
     end
 
-    -- Perlambat & ratakan motor di atas permukaan jalan sebelum melepas fisika
+    -- Perlambat & ratakan motor di atas permukaan jalan (mulai dari +5 studs agar tidak kena atap)
     bv.Velocity = Vector3.zero
-    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 30, 0), Vector3.new(0, -100, 0), groundParams)
+    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 5, 0), Vector3.new(0, -100, 0), groundParams)
     if hit then
-        local targetY = hit.Position.Y + 2.5
+        local targetY = hit.Position.Y + 3.2
         local deadline = os.clock() + 1.5
         while state.running and state.autoRideGo and state.autoRideMove and os.clock() < deadline do
             local dy = targetY - seat.Position.Y
@@ -1915,8 +1915,17 @@ task.spawn(function()
                 local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
                 if guideTarget and guideTarget:IsA("BasePart") then
                     if state.autoRideMove then
-                        rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
-                        moveToTargetSmooth(guideTarget)
+                        local att = guideTarget:FindFirstChild("RideGO_TargetAtt")
+                        local tPos = (att and att:IsA("Attachment") and att.WorldPosition) or guideTarget.Position
+                        local char = LocalPlayer.Character
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        local curDist = root and Vector3.new(tPos.X - root.Position.X, 0, tPos.Z - root.Position.Z).Magnitude or 999
+                        if curDist > 12 then
+                            rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
+                            moveToTargetSmooth(guideTarget)
+                        else
+                            rideStatusLbl.Text = "Status: Sudah di titik tujuan, menunggu..."
+                        end
                     else
                         rideStatusLbl.Text = "Status: Order aktif! Silakan kendarai motor ke tujuan"
                     end
