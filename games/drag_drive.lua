@@ -38,8 +38,6 @@ local state = {
     autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 80,
-    dropoffTpPercent = 80,
-    dropoffPreDist = 35,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -754,14 +752,6 @@ controls.rideSpeed = createSlider(farmPage, "Kecepatan RideGO (Studs/s)", 15, 20
     state.rideSpeed = v
 end)
 
-controls.dropoffTpPercent = createSlider(farmPage, "Teleport Dropoff Setelah (%)", 20, 100, state.dropoffTpPercent, function(v)
-    state.dropoffTpPercent = v
-end)
-
-controls.dropoffPreDist = createSlider(farmPage, "Jarak Sebelum Dropoff (Studs)", 35, 1500, state.dropoffPreDist, function(v)
-    state.dropoffPreDist = v
-end)
-
 local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
 local selectJobBtn = Instance.new("TextButton")
 selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
@@ -1055,7 +1045,7 @@ end
 local CONFIG_FILE = "NtoyScript_DDS_Config.json"
 local CONFIG_KEYS = {
     "motorName", "spawnDelay", "autoSpawn",
-    "autoRideGo", "autoBridge", "rideSpeed", "dropoffTpPercent", "dropoffPreDist",
+    "autoRideGo", "autoBridge", "rideSpeed",
     "autoBarista", "baristaCleanTables", "baristaRestock",
     "baristaAutoTeleport", "baristaNoclipWalk", "baristaWalkSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
@@ -1069,8 +1059,6 @@ local DEFAULT_CONFIG = {
     autoRideGo = false,
     autoBridge = false,
     rideSpeed = 80,
-    dropoffTpPercent = 80,
-    dropoffPreDist = 35,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -2114,70 +2102,31 @@ local function getMissionPhase(app, guideTarget, seat)
     return guideTarget and "pickup" or "idle"
 end
 
-local function protectHumanoidRide(hum, enabled)
-    if not hum then return end
-    pcall(function()
-        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not enabled)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not enabled)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, not enabled)
-        if enabled then
-            hum.PlatformStand = false
-            hum.Jump = false
-        end
-    end)
-end
-
-local function anchorVehicleAndChar(vehicle, char, anchored)
-    local function setModel(model)
-        if not model then return end
-        for _, p in ipairs(model:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.Anchored = anchored
-            end
-        end
-    end
-    setModel(vehicle)
-    setModel(char)
-end
-
 local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
     if not seat or not vehicle or not seat.Parent then return false end
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    protectHumanoidRide(hum, true)
-    anchorVehicleAndChar(vehicle, char, true)
+    seat.Anchored = true
     zeroModelPhysics(vehicle, char)
 
-    local deadline = os.clock() + 3.0
-    while state.running and os.clock() < deadline do
+    for _ = 1, 3 do
         pcall(function()
             LocalPlayer:RequestStreamAroundAsync(destPos)
         end)
-        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 160)
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
         if hit then
             local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
             local landY = hit.Position.Y + seatClearance + 0.25
             teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
-            for _ = 1, 10 do
-                zeroModelPhysics(vehicle, char)
-                if hum and hum.SeatPart ~= seat then
-                    pcall(function() seat:Sit(hum) end)
-                end
-                RunService.Heartbeat:Wait()
-            end
-            anchorVehicleAndChar(vehicle, char, false)
+            zeroModelPhysics(vehicle, char)
             return true
         end
-        task.wait(0.25)
+        task.wait(0.2)
     end
 
-    -- Jangan teleport ke ruang kosong/void jika alas tujuan belum ter-stream
-    anchorVehicleAndChar(vehicle, char, false)
+    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
+    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, destPos.Y + seatClearance + 1.0, destPos.Z), lookDir)
+    zeroModelPhysics(vehicle, char)
     return false
 end
-
-local activeDropoffKey = nil
-local activeDropoffStartDist = nil
-local activeDropoffDidTp = false
 
 -- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (jalan 80% -> TP dropoff -> anchor)
 local function driveToTargetGroundSafe(guideTarget, phase)
@@ -2226,27 +2175,16 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         phase, startHoriz, initialTargetPos.X, initialTargetPos.Y, initialTargetPos.Z, seat.Position.X, seat.Position.Y, seat.Position.Z))
 
     state.isAutoMoving = true
-    protectHumanoidRide(hum, true)
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         setModelNoclip(getPassengerModel(), true)
-        if seat and seat.Parent then
-            seat.Throttle = 0
-            seat.Steer = 0
-        end
     end)
 
     local reason = "arrived"
     local lastStreamAt = 0
     local lastLogAt = os.clock()
-    local savedSeatAnchor = false
-    seat.Anchored = false
-    for _, p in ipairs(vehicle:GetDescendants()) do
-        if p:IsA("BasePart") and p.Anchored then
-            p.Anchored = false
-        end
-    end
+    local savedSeatAnchor = seat.Anchored
 
     -- Flowchart Pickup: langsung teleport ke 40 studs sebelum titik pickup, lalu jalan pelan ke penumpang
     if phase == "pickup" and startHoriz > 45 then
@@ -2265,21 +2203,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     local dropoffStartDist = startHoriz
-    if phase == "dropoff" then
-        local targetKey = string.format("%d_%d", math.floor(initialTargetPos.X / 15), math.floor(initialTargetPos.Z / 15))
-        if activeDropoffKey ~= targetKey or not activeDropoffStartDist then
-            activeDropoffKey = targetKey
-            activeDropoffStartDist = startHoriz
-            activeDropoffDidTp = false
-        end
-        dropoffStartDist = math.max(activeDropoffStartDist, startHoriz)
-        activeDropoffStartDist = dropoffStartDist
-    else
-        activeDropoffKey = nil
-        activeDropoffStartDist = nil
-        activeDropoffDidTp = false
-    end
-    local lastDropoffTpTry = 0
+    local didDropoffPreTp = false
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2308,31 +2232,26 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Flowchart Dropoff: jalan sampai >= state.dropoffTpPercent (default 20%), lalu teleport ke state.dropoffPreDist (default 1000 studs) sebelum dropoff
-        local preDist = math.max(35, state.dropoffPreDist or 1000)
-        if phase == "dropoff" and not activeDropoffDidTp and state.dropoffTpPercent < 100 and horizDist > (preDist + 50) and (os.clock() - lastDropoffTpTry >= 3.5) then
-            local threshold = math.clamp((state.dropoffTpPercent or 20) / 100, 0.20, 0.99)
+        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport ke 35 studs sebelum dropoff & masuk perlahan ke titik tujuan
+        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 then
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
-            if traveledPct >= threshold then
-                lastDropoffTpTry = os.clock()
+            if traveledPct >= 0.80 then
+                didDropoffPreTp = true
                 if rideStatusLbl then
-                    rideStatusLbl.Text = string.format("Status: %d%% tercapai! Teleport ke %d studs sebelum Dropoff...", state.dropoffTpPercent, preDist)
+                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke dekat Dropoff..."
                 end
                 bv.Velocity = Vector3.zero
                 local preDropoffPos = Vector3.new(
-                    targetPos.X - dirXZ.X * preDist,
+                    targetPos.X - dirXZ.X * 35,
                     targetPos.Y,
-                    targetPos.Z - dirXZ.Z * preDist
+                    targetPos.Z - dirXZ.Z * 35
                 )
-                local okTp = teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
-                if okTp then
-                    activeDropoffDidTp = true
-                    task.wait(0.2)
-                    seat.Anchored = savedSeatAnchor
-                    horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
-                    horizDist = horizDiff.Magnitude
-                    dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
-                end
+                teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
+                task.wait(0.25)
+                seat.Anchored = savedSeatAnchor
+                horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
+                horizDist = horizDiff.Magnitude
+                dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
             end
         end
 
@@ -2393,29 +2312,18 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
 
             if not bridgeHit and horizDist > 280 then
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 260)
-                end)
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 550), 12, 45, 200, true)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
             end
 
-            if not bridgeHit and horizDist <= 60 then
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(targetPos)
-                end)
-                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 20, 100)
+            if not bridgeHit and horizDist <= 16 then
+                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
             end
 
             if bridgeHit then
-                anchorVehicleAndChar(vehicle, char, true)
                 local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                 local targetSeatPos = Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z)
                 teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, dirXZ)
-                for _ = 1, 3 do
-                    zeroModelPhysics(vehicle, char)
-                    RunService.Heartbeat:Wait()
-                end
-                anchorVehicleAndChar(vehicle, char, false)
+                seat.Anchored = savedSeatAnchor
                 underHit = bridgeHit
                 if rideStatusLbl then
                     rideStatusLbl.Text = "Status: 7. Teleport ke alas depan (" .. math.floor(horizDist) .. " studs)"
@@ -2478,7 +2386,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     if stepConn then
         stepConn:Disconnect()
     end
-    seat.Anchored = true
     zeroModelPhysics(vehicle, char)
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
@@ -2494,8 +2401,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     bv:Destroy()
     bg:Destroy()
     zeroModelPhysics(vehicle, char)
-    seat.Anchored = savedSeatAnchor
-    protectHumanoidRide(hum, false)
     state.isAutoMoving = false
     local endTarget = guideTarget.Parent and getTargetPos(guideTarget) or initialTargetPos
     local remainDist = Vector3.new(endTarget.X - seat.Position.X, 0, endTarget.Z - seat.Position.Z).Magnitude
@@ -2583,11 +2488,10 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
     end
 
     local holdBv = nil
-    protectHumanoidRide(char and char:FindFirstChildOfClass("Humanoid"), true)
     if seat and seat.Parent then
         seat.Throttle = 0
         seat.Steer = 0
-        anchorVehicleAndChar(vehicle, char, true)
+        seat.Anchored = true
         zeroModelPhysics(vehicle, char)
         holdBv = Instance.new("BodyVelocity")
         holdBv.MaxForce = Vector3.new(1e9, 0, 1e9)
@@ -2610,7 +2514,7 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         if seat then
             seat.Throttle = 0
             seat.Steer = 0
-            anchorVehicleAndChar(vehicle, char, true)
+            seat.Anchored = true
         end
         local pass = getPassengerModel()
         if pass then
@@ -2632,8 +2536,9 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         task.wait(0.12)
     end
 
-    anchorVehicleAndChar(vehicle, char, false)
-    protectHumanoidRide(char and char:FindFirstChildOfClass("Humanoid"), false)
+    if seat and seat.Parent then
+        seat.Anchored = false
+    end
     if holdBv then
         holdBv:Destroy()
     end
@@ -2691,9 +2596,6 @@ task.spawn(function()
                         end
                     end
                 else
-                    activeDropoffKey = nil
-                    activeDropoffStartDist = nil
-                    activeDropoffDidTp = false
                     if app then
                         tryAcceptOrderOverlay(app)
                     end
