@@ -3861,21 +3861,25 @@ local function driveCourierToTarget(targetPos, targetObj, mode)
     local savedSeatAnchor = false
     seat.Anchored = false
 
-    -- Sama seperti GoRide Pickup: langsung teleport ke 40 studs sebelum titik ambil box, lalu jalan pelan
-    if mode == "pickup_box" and startHoriz > 45 then
-        local dirToBox = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Unit
-        local preBoxPos = Vector3.new(
-            targetPos.X - dirToBox.X * 40,
+    -- Courier: langsung teleport ke titik tujuan (baik ambil box maupun antar paket)
+    if startHoriz > 16 then
+        local dirToTarget = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Unit
+        local preTargetPos = Vector3.new(
+            targetPos.X - dirToTarget.X * 12,
             targetPos.Y,
-            targetPos.Z - dirToBox.Z * 40
+            targetPos.Z - dirToTarget.Z * 12
         )
         if courierStatusLbl then
-            courierStatusLbl.Text = "Status: Teleport ke 40 studs sebelum Box Courier..."
+            courierStatusLbl.Text = (mode == "pickup_box")
+                and "Status: Teleport ke Box Courier..."
+                or "Status: Teleport ke Tujuan Paket Courier..."
         end
-        teleportVehicleSafeToXZ(seat, vehicle, char, preBoxPos, targetPos, groundParams, seatClearance)
-        task.wait(0.25)
-        seat.Anchored = savedSeatAnchor
+        teleportVehicleSafeToXZ(seat, vehicle, char, preTargetPos, targetPos, groundParams, seatClearance)
+        task.wait(0.2)
     end
+    teleportVehicleSafeToXZ(seat, vehicle, char, targetPos, targetPos, groundParams, seatClearance)
+    task.wait(0.15)
+    seat.Anchored = savedSeatAnchor
 
     if mode == "deliver" then
         pcall(function()
