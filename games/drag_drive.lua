@@ -1483,8 +1483,33 @@ local function getPassengerModel()
     return m and m:FindFirstChild("RideGO_Passenger")
 end
 
+local function getActiveGuideTarget(missions)
+    if not missions then return nil end
+    local fallback = nil
+    for _, child in ipairs(missions:GetChildren()) do
+        if child.Name == "RideGO_GuideTarget" and child:IsA("BasePart") then
+            local beam = child:FindFirstChildWhichIsA("Beam", true)
+            if beam and beam.Enabled then
+                return child
+            end
+            fallback = child
+        end
+    end
+    return fallback or missions:FindFirstChild("RideGO_GuideTarget")
+end
+
 local function getTargetPos(targetPart)
-    local att = targetPart and targetPart:FindFirstChild("RideGO_TargetAtt")
+    if not targetPart then return Vector3.zero end
+    local char = LocalPlayer.Character
+    local beam = targetPart:FindFirstChildWhichIsA("Beam", true)
+    if beam then
+        for _, att in ipairs({ beam.Attachment1, beam.Attachment0 }) do
+            if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
+                return att.WorldPosition
+            end
+        end
+    end
+    local att = targetPart:FindFirstChild("RideGO_TargetAtt", true)
     if att and att:IsA("Attachment") then
         return att.WorldPosition
     end
@@ -1958,15 +1983,15 @@ local function ensureSeatedDriverSeat()
     return nil, nil
 end
 
--- Step 5 & 6 helper: Deteksi fase Pickup vs Dropoff
+-- Step 5 & 6 helper: Deteksi fase Pickup vs Dropoff (hindari false-match header statis "DROP-OFF")
 local function getMissionPhase(app, guideTarget, seat)
     if app then
         for _, inst in ipairs(app:GetDescendants()) do
             if inst:IsA("TextLabel") and inst.Visible and type(inst.Text) == "string" then
                 local lt = string.lower(inst.Text)
-                if lt:find("dropping off") or lt:find("drop%-off") or lt:find("antar") then
+                if lt:find("dropping off") then
                     return "dropoff"
-                elseif lt:find("picking up") or lt:find("pick%-up") or lt:find("jemput") then
+                elseif lt:find("picking up") then
                     return "pickup"
                 end
             end
@@ -2029,7 +2054,10 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local groundParams = buildGroundParams(vehicle, char)
     local seatClearance = measureSeatClearance(vehicle, seat)
     local initialTargetPos = getTargetPos(guideTarget)
-    local stopDist = (phase == "dropoff") and 5.0 or 5.5
+    local stopDist = 4.0
+    local startHoriz = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
+    print(string.format("[NtoyScript RideGO] Start phase=%s dist=%.1f target=(%.1f,%.1f,%.1f) seat=(%.1f,%.1f,%.1f)",
+        phase, startHoriz, initialTargetPos.X, initialTargetPos.Y, initialTargetPos.Z, seat.Position.X, seat.Position.Y, seat.Position.Z))
 
     state.isAutoMoving = true
     local stepConn = RunService.Stepped:Connect(function()
@@ -2040,6 +2068,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
     local reason = "arrived"
     local lastStreamAt = 0
+    local lastLogAt = os.clock()
     local savedSeatAnchor = seat.Anchored
 
     while state.running and state.autoRideGo and guideTarget.Parent do
@@ -2070,23 +2099,27 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
         bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
-        -- Profil kecepatan: dropoff diperlambat bertahap sejak jarak 55 studs agar tidak mati / tertabrak
+        -- Profil kecepatan: perlambat bertahap sejak jarak 55 studs untuk pickup & dropoff agar berhenti presisi & tidak lewat/mati
         local moveSpeed = state.rideSpeed
-        if phase == "dropoff" then
-            if horizDist <= 16 then
-                moveSpeed = math.clamp(horizDist * 1.1, 6, 13)
-            elseif horizDist <= 30 then
-                moveSpeed = math.min(moveSpeed, 18)
-            elseif horizDist <= 55 then
-                moveSpeed = math.min(moveSpeed, 35)
-            end
+        if horizDist <= 16 then
+            moveSpeed = math.clamp(horizDist * 1.1, 6, 12)
         elseif horizDist <= 30 then
-            moveSpeed = math.clamp(horizDist * 1.4, 8, 28)
+            moveSpeed = math.min(moveSpeed, 18)
+        elseif horizDist <= 55 then
+            moveSpeed = math.min(moveSpeed, 35)
         end
 
         if rideStatusLbl then
             local stepLabel = (phase == "dropoff") and "6. Dropoff" or "5. Jemput"
             rideStatusLbl.Text = string.format("Status: %s (%d studs | %d sp)", stepLabel, math.floor(horizDist), math.floor(moveSpeed))
+        end
+
+        if os.clock() - lastLogAt >= 2.0 then
+            lastLogAt = os.clock()
+            local pass = getPassengerModel()
+            local pPart = pass and (pass.PrimaryPart or pass:FindFirstChildWhichIsA("BasePart"))
+            local pDist = pPart and Vector3.new(pPart.Position.X - seat.Position.X, 0, pPart.Position.Z - seat.Position.Z).Magnitude or -1
+            print(string.format("[NtoyScript RideGO] Move phase=%s dist=%.1f passDist=%.1f spd=%.1f", phase, horizDist, pDist, moveSpeed))
         end
 
         if horizDist > 20 and (os.clock() - lastStreamAt >= 0.35) then
@@ -2110,8 +2143,11 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
             requestForwardStream(seat.Position, dirXZ)
             local scanMin = wasVoid and 6 or (aheadDist + 2)
-            local maxScan = math.max(18, math.min(horizDist, 280))
-            local bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 35, 150, true)
+            local maxScan = math.min(horizDist, 280)
+            local bridgeHit = nil
+            if maxScan >= scanMin then
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 35, 150, true)
+            end
 
             if not bridgeHit and horizDist > 280 then
                 bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
@@ -2157,6 +2193,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
     -- Rem halus lalu ratakan posisi di atas permukaan jalan agar tidak meledak/mati saat berhenti
     seat.Anchored = savedSeatAnchor
+    seat.Throttle = 0
+    seat.Steer = 0
     for _ = 1, 8 do
         if not state.running then break end
         if bv.Velocity.Magnitude <= 2 then break end
@@ -2202,6 +2240,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     bg:Destroy()
     zeroModelPhysics(vehicle, char)
     state.isAutoMoving = false
+    local endTarget = guideTarget.Parent and getTargetPos(guideTarget) or initialTargetPos
+    local remainDist = Vector3.new(endTarget.X - seat.Position.X, 0, endTarget.Z - seat.Position.Z).Magnitude
+    print(string.format("[NtoyScript RideGO] Stop phase=%s reason=%s remain=%.1f", phase, reason, remainDist))
     return reason
 end
 
@@ -2275,8 +2316,8 @@ local function tryAcceptOrderOverlay(app)
     return true
 end
 
-local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, char)
-    local timeout = (phase == "dropoff") and 5.0 or 6.0
+local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, char, seat)
+    local timeout = (phase == "dropoff") and 5.0 or 6.5
     local waitEnd = os.clock() + timeout
     if rideStatusLbl then
         rideStatusLbl.Text = (phase == "dropoff")
@@ -2284,8 +2325,22 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
             or "Status: 5. Tiba di Pickup, menunggu penumpang naik..."
     end
 
+    local holdBv = nil
+    if seat and seat.Parent then
+        seat.Throttle = 0
+        seat.Steer = 0
+        holdBv = Instance.new("BodyVelocity")
+        holdBv.MaxForce = Vector3.new(1e9, 0, 1e9)
+        holdBv.Velocity = Vector3.zero
+        holdBv.Parent = seat
+    end
+
     while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < waitEnd do
         dismissRideGoPopups(app)
+        if seat then
+            seat.Throttle = 0
+            seat.Steer = 0
+        end
         local pass = getPassengerModel()
         if pass then
             for _, p in ipairs(pass:GetDescendants()) do
@@ -2297,13 +2352,17 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         zeroModelPhysics(vehicle, char)
 
         local curPos = getTargetPos(guideTarget)
-        if phase == "pickup" and (curPos - arrivedPos).Magnitude > 25 then
+        if phase == "pickup" and ((curPos - arrivedPos).Magnitude > 25 or getMissionPhase(app, guideTarget, seat) == "dropoff") then
             if rideStatusLbl then
                 rideStatusLbl.Text = "Status: Penumpang sudah naik! Lanjut antar..."
             end
             break
         end
-        task.wait(0.15)
+        task.wait(0.12)
+    end
+
+    if holdBv then
+        holdBv:Destroy()
     end
 end
 
@@ -2339,7 +2398,7 @@ task.spawn(function()
 
                 -- Step 4 & 5 & 6: Cek order masuk atau misi aktif
                 local missions = workspace:FindFirstChild("ActiveMissions")
-                local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
+                local guideTarget = getActiveGuideTarget(missions)
 
                 if guideTarget and guideTarget:IsA("BasePart") then
                     lastOrderToken = nil
@@ -2347,15 +2406,15 @@ task.spawn(function()
                         local phase = getMissionPhase(app, guideTarget, seat)
                         local targetPos = getTargetPos(guideTarget)
                         local horizDist = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
-                        local stopDist = (phase == "dropoff") and 5.0 or 5.5
+                        local stopDist = 4.0
 
                         if horizDist > stopDist then
                             local res = driveToTargetGroundSafe(guideTarget, phase)
                             if res == "arrived" and guideTarget.Parent then
-                                waitAtMissionPoint(guideTarget, phase, app, getTargetPos(guideTarget), vehicle, LocalPlayer.Character)
+                                waitAtMissionPoint(guideTarget, phase, app, getTargetPos(guideTarget), vehicle, LocalPlayer.Character, seat)
                             end
                         else
-                            waitAtMissionPoint(guideTarget, phase, app, targetPos, vehicle, LocalPlayer.Character)
+                            waitAtMissionPoint(guideTarget, phase, app, targetPos, vehicle, LocalPlayer.Character, seat)
                         end
                     end
                 else
