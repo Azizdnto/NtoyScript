@@ -2689,6 +2689,10 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
     end
 
     while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < waitEnd do
+        local curHum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not char.Parent or not curHum or curHum.Health <= 0 then
+            break
+        end
         dismissRideGoPopups(app)
         if seat then
             seat.Throttle = 0
@@ -2735,9 +2739,31 @@ end
 
 -- Main 7-Step RideGO Controller
 task.spawn(function()
+    local lastRideChar = LocalPlayer.Character
     while state.running do
         if state.autoRideGo then
             local okLoop, errLoop = pcall(function()
+                local curChar = LocalPlayer.Character
+                local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+                local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+                if curChar ~= lastRideChar or not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                    lastRideChar = curChar
+                    state.isAutoMoving = false
+                    lastMissionTarget = nil
+                    dropoffTrack.key = nil
+                    dropoffTrack.startPos = nil
+                    dropoffTrack.totalDistance = 0
+                    dropoffTrack.teleportDone = false
+                    dropoffTrack.pauseDone = false
+                    if not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                        if rideStatusLbl then
+                            rideStatusLbl.Text = "Status: Karakter mati/reset! Menunggu respawn untuk ulangi Pickup..."
+                        end
+                        return
+                    end
+                    task.wait(0.6)
+                end
+
                 -- Step 1: Pilih job RideGO Driver
                 if not isOnRideGoTeam() then
                     if os.clock() - lastJobAt >= 1.5 then
