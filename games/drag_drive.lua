@@ -1618,6 +1618,21 @@ local function moveToTargetSmooth(targetPart)
     end)
 
     local lastStreamAt = 0
+    local preferredTurnSign = 1
+    local committedDir = nil
+    local commitUntil = 0
+
+    local function rotateXZ(v, angleDeg)
+        local rad = math.rad(angleDeg)
+        local c, s = math.cos(rad), math.sin(rad)
+        return Vector3.new(v.X * c - v.Z * s, 0, v.X * s + v.Z * c).Unit
+    end
+
+    local function probeGround(testDir, checkDist)
+        local p = seat.Position + testDir * checkDist
+        return workspace:Raycast(p + Vector3.new(0, 25, 0), Vector3.new(0, -180, 0), groundParams)
+    end
+
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat then
@@ -1640,11 +1655,8 @@ local function moveToTargetSmooth(targetPart)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
-        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
-
-        if rideStatusLbl then
-            rideStatusLbl.Text = "Status: Terbang ke tujuan (" .. math.floor(horizDist) .. " studs)"
-        end
+        local checkDist = math.min(12, horizDist)
+        local hitStraight = probeGround(dirXZ, checkDist)
 
         -- Bantu stream map tujuan setiap 0.5 detik selama terbang
         if horizDist > 20 and (os.clock() - lastStreamAt >= 0.5) then
@@ -1654,11 +1666,70 @@ local function moveToTargetSmooth(targetPart)
             end)
         end
 
-        local cruiseY = (horizDist > 18) and math.max(targetPos.Y + 10, seat.Position.Y) or (targetPos.Y + 5)
-        local dest = Vector3.new(targetPos.X, cruiseY, targetPos.Z)
-        local diff = dest - seat.Position
-        local moveSpeed = math.clamp(diff.Magnitude * 2, 10, state.rideSpeed)
-        bv.Velocity = diff.Unit * moveSpeed
+        local chosenDir, chosenHit = nil, nil
+
+        -- Jika sudah berbelok, ikuti terus arah belokan tersebut selama 1.5 detik (tidak bolak-balik/loop)
+        if committedDir and os.clock() < commitUntil then
+            local commitHit = probeGround(committedDir, 10)
+            if commitHit then
+                chosenDir = committedDir
+                chosenHit = commitHit
+            else
+                committedDir = nil
+            end
+        end
+
+        if not chosenDir then
+            if hitStraight then
+                committedDir = nil
+                chosenDir = dirXZ
+                chosenHit = hitStraight
+            else
+                -- Cari arah belok dengan memprioritaskan sisi belokan yang sama terlebih dahulu
+                local candidates = {
+                    { angle = preferredTurnSign * 45, sign = preferredTurnSign },
+                    { angle = preferredTurnSign * 85, sign = preferredTurnSign },
+                    { angle = -preferredTurnSign * 45, sign = -preferredTurnSign },
+                    { angle = -preferredTurnSign * 85, sign = -preferredTurnSign },
+                }
+                for _, item in ipairs(candidates) do
+                    local testDir = rotateXZ(dirXZ, item.angle)
+                    local h = probeGround(testDir, checkDist)
+                    if h then
+                        preferredTurnSign = item.sign
+                        committedDir = testDir
+                        commitUntil = os.clock() + 1.5
+                        chosenDir = testDir
+                        chosenHit = h
+                        break
+                    end
+                end
+            end
+        end
+
+        if not chosenDir or not chosenHit then
+            bv.Velocity = Vector3.zero
+            if rideStatusLbl then
+                rideStatusLbl.Text = "Status: Mentok/depan kosong (" .. math.floor(horizDist) .. " studs)"
+            end
+        else
+            bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + chosenDir)
+            if rideStatusLbl then
+                local modeTxt = committedDir and "Ikuti belokan" or "Terbang ke tujuan"
+                rideStatusLbl.Text = string.format("Status: %s (%d studs)", modeTxt, math.floor(horizDist))
+            end
+
+            local stepHoriz = math.min(14, horizDist)
+            local targetY = (horizDist > 18) and math.max(chosenHit.Position.Y + 8, targetPos.Y + 8) or (targetPos.Y + 5)
+            local dest = Vector3.new(
+                seat.Position.X + chosenDir.X * stepHoriz,
+                targetY,
+                seat.Position.Z + chosenDir.Z * stepHoriz
+            )
+            local diff = dest - seat.Position
+            local moveSpeed = math.clamp(horizDist * 2, 12, state.rideSpeed)
+            bv.Velocity = diff.Unit * moveSpeed
+        end
     end
 
     -- Perlambat & ratakan motor di atas permukaan jalan sebelum melepas fisika
