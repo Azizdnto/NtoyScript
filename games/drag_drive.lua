@@ -3713,21 +3713,86 @@ selectCourierBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-local function findCourierTargetPos()
+local delivSysFolder = ReplicatedStorage:FindFirstChild("Delivery System")
+local delivSettings = delivSysFolder and delivSysFolder:FindFirstChild("Settings")
+local delivServiceEvent = delivSettings and delivSettings:FindFirstChild("ServiceEvent")
+
+local function getCourierBoxTool()
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local equipped = char and char:FindFirstChild("Box")
+    if equipped and equipped:IsA("Tool") then
+        return equipped, true
+    end
+    local inBp = bp and bp:FindFirstChild("Box")
+    if inBp and inBp:IsA("Tool") then
+        return inBp, false
+    end
+    return nil, false
+end
+
+local function findCourierBeamTarget(char)
+    for _, container in ipairs({ char, workspace }) do
+        if container then
+            for _, inst in ipairs(container:GetDescendants()) do
+                if inst:IsA("Beam") and inst.Enabled and string.find(string.lower(inst.Name), "indicateur", 1, true) then
+                    for _, att in ipairs({ inst.Attachment1, inst.Attachment0 }) do
+                        if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
+                            return att.WorldPosition, att
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function findNearestCourierPoint(originPos)
+    local jobPoint = workspace:FindFirstChild("Job_Point")
+    if not jobPoint then return nil, nil end
+    local bestPos, bestPart, bestDist = nil, nil, math.huge
+    for _, child in ipairs(jobPoint:GetChildren()) do
+        if string.find(string.lower(child.Name), "courier_point", 1, true) then
+            local part = child:FindFirstChild("Part") or child:FindFirstChildWhichIsA("BasePart", true)
+            if part and part:IsA("BasePart") then
+                local d = (part.Position - originPos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPos = part.Position
+                    bestPart = part
+                end
+            end
+        end
+    end
+    return bestPos, bestPart
+end
+
+local function findCourierTargetPos(originPos)
+    local char = LocalPlayer.Character
+    local beamPos, beamObj = findCourierBeamTarget(char)
+    if beamPos then
+        return beamPos, beamObj, "deliver"
+    end
+
     local missions = workspace:FindFirstChild("ActiveMissions")
     if missions then
         for _, child in ipairs(missions:GetDescendants()) do
             if (child:IsA("BasePart") or child:IsA("Attachment")) and string.find(string.lower(child.Name), "courier") then
                 local pos = child:IsA("Attachment") and child.WorldPosition or child.Position
-                return pos, child
-            end
-        end
-        for _, child in ipairs(missions:GetChildren()) do
-            if child:IsA("BasePart") and not string.find(string.lower(child.Name), "ridego") then
-                return child.Position, child
+                return pos, child, "deliver"
             end
         end
     end
+
+    local boxTool = getCourierBoxTool()
+    if not boxTool and originPos then
+        local ptPos, ptPart = findNearestCourierPoint(originPos)
+        if ptPos then
+            return ptPos, ptPart, "pickup_box"
+        end
+    end
+
     for _, inst in ipairs(workspace:GetDescendants()) do
         if inst:IsA("ProximityPrompt") and inst.Enabled then
             local full = string.lower(inst:GetFullName())
@@ -3735,12 +3800,12 @@ local function findCourierTargetPos()
                 local p = inst.Parent
                 local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
                 if pos then
-                    return pos, inst
+                    return pos, inst, "prompt"
                 end
             end
         end
     end
-    return nil, nil
+    return nil, nil, "idle"
 end
 
 task.spawn(function()
@@ -3761,10 +3826,17 @@ task.spawn(function()
                 end
 
                 local seat, vehicle = ensureSeatedDriverSeat(function() return state.autoCourier end)
-                local targetPos, targetObj = findCourierTargetPos()
+                local targetPos, targetObj, mode = findCourierTargetPos(seat and seat.Position or nil)
                 if targetPos and seat and vehicle then
                     local char = LocalPlayer.Character
                     local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if mode == "deliver" and hum then
+                        local boxTool, isEquipped = getCourierBoxTool()
+                        if boxTool and not isEquipped then
+                            pcall(function() hum:EquipTool(boxTool) end)
+                        end
+                    end
+
                     local groundParams = buildGroundParams(vehicle, char)
                     local seatClearance = measureSeatClearance(vehicle, seat)
                     local bv = Instance.new("BodyVelocity")
@@ -3794,7 +3866,8 @@ task.spawn(function()
                         end
                         bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
                         if courierStatusLbl then
-                            courierStatusLbl.Text = string.format("Status: Mengantar Courier (%d studs)", math.floor(dist))
+                            local labelPrefix = (mode == "pickup_box") and "Ambil Box Courier" or "Antar Paket Courier"
+                            courierStatusLbl.Text = string.format("Status: %s (%d studs)", labelPrefix, math.floor(dist))
                         end
                         RunService.Heartbeat:Wait()
                     end
@@ -3802,9 +3875,20 @@ task.spawn(function()
                     bv:Destroy()
                     bg:Destroy()
                     zeroModelPhysics(vehicle, char)
-                    if targetObj and targetObj:IsA("ProximityPrompt") and targetObj.Enabled and type(fireproximityprompt) == "function" then
-                        pcall(fireproximityprompt, targetObj)
+                    if targetObj and targetObj.Parent then
+                        local prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
+                            pcall(fireproximityprompt, prompt)
+                        elseif targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
+                            local root = char and char:FindFirstChild("HumanoidRootPart")
+                            if root then
+                                pcall(firetouchinterest, root, targetObj, 0)
+                                task.wait(0.05)
+                                pcall(firetouchinterest, root, targetObj, 1)
+                            end
+                        end
                     end
+                    task.wait(0.4)
                 elseif courierStatusLbl then
                     courierStatusLbl.Text = "Status: Standby Courier, menunggu titik paket..."
                 end
