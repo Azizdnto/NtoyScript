@@ -2129,7 +2129,7 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
 end
 
 local TELEPORT_PROGRESS = 0.2
-local REMAINING_DISTANCE = 1000
+local REMAINING_DISTANCE = 1400
 
 local dropoffTrack = {
     key = nil,
