@@ -2179,7 +2179,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local groundParams = buildGroundParams(vehicle, char)
     local seatClearance = measureSeatClearance(vehicle, seat)
     local initialTargetPos = getTargetPos(guideTarget)
-    local stopDist = 4.0
+    local stopDist = (phase == "dropoff") and 2.5 or 4.0
     local startHoriz = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
     print(string.format("[NtoyScript RideGO] Start phase=%s dist=%.1f target=(%.1f,%.1f,%.1f) seat=(%.1f,%.1f,%.1f)",
         phase, startHoriz, initialTargetPos.X, initialTargetPos.Y, initialTargetPos.Z, seat.Position.X, seat.Position.Y, seat.Position.Z))
@@ -2194,7 +2194,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local reason = "arrived"
     local lastStreamAt = 0
     local lastLogAt = os.clock()
-    local savedSeatAnchor = seat.Anchored
+    local savedSeatAnchor = false
+    seat.Anchored = false
 
     -- Flowchart Pickup: langsung teleport ke 40 studs sebelum titik pickup, lalu jalan pelan ke penumpang
     if phase == "pickup" and startHoriz > 45 then
@@ -2542,7 +2543,7 @@ local function tryAcceptOrderOverlay(app)
 end
 
 local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, char, seat)
-    local timeout = (phase == "dropoff") and 5.0 or 6.5
+    local timeout = (phase == "dropoff") and 8.0 or 6.5
     local waitEnd = os.clock() + timeout
     if rideStatusLbl then
         rideStatusLbl.Text = (phase == "dropoff")
@@ -2647,7 +2648,7 @@ task.spawn(function()
                         local phase = getMissionPhase(app, guideTarget, seat)
                         local targetPos = getTargetPos(guideTarget)
                         local horizDist = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
-                        local stopDist = 4.0
+                        local stopDist = (phase == "dropoff") and 6.0 or 4.0
 
                         if horizDist > stopDist then
                             local res = driveToTargetGroundSafe(guideTarget, phase)
@@ -2672,26 +2673,14 @@ task.spawn(function()
                 end
             end)
             if not okLoop then
-                if reason == "arrived" and phase == "dropoff" then
-        dropoffTrack.key = nil
-        dropoffTrack.startPos = nil
-        dropoffTrack.totalDistance = 0
-        dropoffTrack.teleportDone = false
-    end
-    state.isAutoMoving = false
+                state.isAutoMoving = false
                 warn("[NtoyScript RideGO Error]", errLoop)
                 if rideStatusLbl then
                     rideStatusLbl.Text = "Error: " .. tostring(errLoop)
                 end
             end
         else
-            if reason == "arrived" and phase == "dropoff" then
-        dropoffTrack.key = nil
-        dropoffTrack.startPos = nil
-        dropoffTrack.totalDistance = 0
-        dropoffTrack.teleportDone = false
-    end
-    state.isAutoMoving = false
+            state.isAutoMoving = false
         end
         task.wait(0.25)
     end
