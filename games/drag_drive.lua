@@ -2404,7 +2404,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
         local aheadDist = math.clamp(moveSpeed * 0.22, 10, 18)
         local needAheadCheck = (horizDist > aheadDist + 6)
-        local aheadHit = needAheadCheck and findGroundAt(seat.Position + dirXZ * aheadDist, seat.Position.Y, groundParams, 6, 30) or underHit
+        local aheadUp = (phase == "dropoff") and 18 or 6
+        local aheadDown = (phase == "dropoff") and 40 or 30
+        local aheadHit = needAheadCheck and findGroundAt(seat.Position + dirXZ * aheadDist, seat.Position.Y, groundParams, aheadUp, aheadDown) or underHit
 
         if not underHit or (needAheadCheck and not aheadHit) then
             bv.Velocity = Vector3.zero
@@ -2461,9 +2463,24 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 else
                     -- Masih ada alas di bawah (`underHit`), maju pelan mendekati tepi lalu pindai ulang
                     seat.Anchored = savedSeatAnchor
+                    if (lastProgressDist - horizDist) >= 2 then
+                        lastProgressDist = horizDist
+                        lastProgressAt = os.clock()
+                    elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
+                        lastProgressAt = os.clock()
+                        glideActive = true
+                    end
                     local desiredY = underHit.Position.Y + seatClearance
-                    local vy = math.clamp((desiredY - seat.Position.Y) * 6, -15, 15)
-                    bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 20), vy, dirXZ.Z * math.min(moveSpeed, 20))
+                    if glideActive then
+                        bv.Velocity = Vector3.zero
+                        local stepDist = math.min(horizDist, math.min(moveSpeed, 45) * dt)
+                        local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
+                        teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
+                        zeroModelPhysics(vehicle, char)
+                    else
+                        local vy = math.clamp((desiredY - seat.Position.Y) * 6, -15, 15)
+                        bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 25), vy, dirXZ.Z * math.min(moveSpeed, 25))
+                    end
                 end
             end
         else
@@ -2536,7 +2553,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     if stepConn then
         stepConn:Disconnect()
     end
-    seat.Anchored = true
+    seat.Anchored = (phase ~= "dropoff")
     zeroModelPhysics(vehicle, char)
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
@@ -2638,7 +2655,7 @@ local function tryAcceptOrderOverlay(app)
 end
 
 local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, char, seat)
-    local timeout = (phase == "dropoff") and 8.0 or 6.5
+    local timeout = (phase == "dropoff") and 12.0 or 6.5
     local waitEnd = os.clock() + timeout
     if rideStatusLbl then
         rideStatusLbl.Text = (phase == "dropoff")
