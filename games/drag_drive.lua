@@ -2102,7 +2102,33 @@ local function getMissionPhase(app, guideTarget, seat)
     return guideTarget and "pickup" or "idle"
 end
 
--- Step 5, 6, 7: Berkendara di atas alas + teleport alas saat kosong + berhenti pelan anti-mati
+local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
+    if not seat or not vehicle or not seat.Parent then return false end
+    seat.Anchored = true
+    zeroModelPhysics(vehicle, char)
+
+    for _ = 1, 3 do
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(destPos)
+        end)
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
+        if hit then
+            local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
+            local landY = hit.Position.Y + seatClearance + 0.25
+            teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
+            zeroModelPhysics(vehicle, char)
+            return true
+        end
+        task.wait(0.2)
+    end
+
+    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
+    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, destPos.Y + seatClearance + 1.0, destPos.Z), lookDir)
+    zeroModelPhysics(vehicle, char)
+    return false
+end
+
+-- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (jalan 80% -> TP dropoff -> anchor)
 local function driveToTargetGroundSafe(guideTarget, phase)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -2160,6 +2186,25 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local lastLogAt = os.clock()
     local savedSeatAnchor = seat.Anchored
 
+    -- Flowchart Pickup: langsung teleport ke 40 studs sebelum titik pickup, lalu jalan pelan ke penumpang
+    if phase == "pickup" and startHoriz > 45 then
+        local dirToPickup = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Unit
+        local prePickupPos = Vector3.new(
+            initialTargetPos.X - dirToPickup.X * 40,
+            initialTargetPos.Y,
+            initialTargetPos.Z - dirToPickup.Z * 40
+        )
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Teleport ke 40 studs sebelum Pickup..."
+        end
+        teleportVehicleSafeToXZ(seat, vehicle, char, prePickupPos, initialTargetPos, groundParams, seatClearance)
+        task.wait(0.25)
+        seat.Anchored = savedSeatAnchor
+    end
+
+    local dropoffStartDist = startHoriz
+    local teleportedToDropoff = false
+
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat or curSeat ~= seat or not hum or hum.Health <= 0 then
@@ -2186,6 +2231,23 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
+
+        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport langsung ke titik dropoff (anchor aman)
+        if phase == "dropoff" then
+            local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
+            if traveledPct >= 0.80 or dropoffStartDist <= 15 then
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke titik Dropoff..."
+                end
+                bv.Velocity = Vector3.zero
+                teleportVehicleSafeToXZ(seat, vehicle, char, targetPos, targetPos + dirXZ * 5, groundParams, seatClearance)
+                seat.Anchored = true
+                teleportedToDropoff = true
+                reason = "arrived"
+                break
+            end
+        end
+
         bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
         -- Profil kecepatan: perlambat bertahap sejak jarak 55 studs untuk pickup & dropoff agar berhenti presisi & tidak lewat/mati
@@ -2199,8 +2261,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         end
 
         if rideStatusLbl then
-            local stepLabel = (phase == "dropoff") and "6. Dropoff" or "5. Jemput"
-            rideStatusLbl.Text = string.format("Status: %s (%d studs | %d sp)", stepLabel, math.floor(horizDist), math.floor(moveSpeed))
+            if phase == "dropoff" then
+                local pct = (dropoffStartDist > 0.1) and math.clamp(math.floor(((dropoffStartDist - horizDist) / dropoffStartDist) * 100), 0, 100) or 100
+                rideStatusLbl.Text = string.format("Status: 6. Dropoff %d%% (%d studs)", pct, math.floor(horizDist))
+            else
+                rideStatusLbl.Text = string.format("Status: 5. Jemput (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+            end
         end
 
         if os.clock() - lastLogAt >= 2.0 then
@@ -2281,7 +2347,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     -- Rem halus lalu ratakan posisi di atas permukaan jalan agar tidak meledak/mati saat berhenti
-    seat.Anchored = savedSeatAnchor
+    seat.Anchored = teleportedToDropoff and true or savedSeatAnchor
     seat.Throttle = 0
     seat.Steer = 0
     for _ = 1, 8 do
@@ -2292,7 +2358,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
     bv.Velocity = Vector3.zero
 
-    if reason ~= "unseated" then
+    if reason ~= "unseated" and not teleportedToDropoff then
         local settleHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 100)
         if settleHit then
             local targetY = settleHit.Position.Y + seatClearance
@@ -2415,13 +2481,26 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
     end
 
     local holdBv = nil
+    local savedAnchor = seat and seat.Anchored or false
     if seat and seat.Parent then
         seat.Throttle = 0
         seat.Steer = 0
+        seat.Anchored = true
+        zeroModelPhysics(vehicle, char)
         holdBv = Instance.new("BodyVelocity")
         holdBv.MaxForce = Vector3.new(1e9, 0, 1e9)
         holdBv.Velocity = Vector3.zero
         holdBv.Parent = seat
+    end
+
+    local function isPassengerInSeat2()
+        if not vehicle then return false end
+        for _, desc in ipairs(vehicle:GetDescendants()) do
+            if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and desc ~= seat and isPassengerSeat(desc) and desc.Occupant ~= nil then
+                return true
+            end
+        end
+        return false
     end
 
     while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < waitEnd do
@@ -2429,6 +2508,7 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         if seat then
             seat.Throttle = 0
             seat.Steer = 0
+            seat.Anchored = true
         end
         local pass = getPassengerModel()
         if pass then
@@ -2441,15 +2521,18 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         zeroModelPhysics(vehicle, char)
 
         local curPos = getTargetPos(guideTarget)
-        if phase == "pickup" and ((curPos - arrivedPos).Magnitude > 25 or getMissionPhase(app, guideTarget, seat) == "dropoff") then
+        if phase == "pickup" and (isPassengerInSeat2() or (curPos - arrivedPos).Magnitude > 25 or getMissionPhase(app, guideTarget, seat) == "dropoff") then
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Penumpang sudah naik! Lanjut antar..."
+                rideStatusLbl.Text = "Status: Penumpang sudah duduk di seat 2! Lanjut antar..."
             end
             break
         end
         task.wait(0.12)
     end
 
+    if seat and seat.Parent then
+        seat.Anchored = false
+    end
     if holdBv then
         holdBv:Destroy()
     end
