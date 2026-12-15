@@ -3808,11 +3808,268 @@ local function findCourierTargetPos(originPos)
     return nil, nil, "idle"
 end
 
+local function driveCourierToTarget(targetPos, targetObj, mode)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local seat = hum and hum.SeatPart
+    local vehicle = seat and getVehicleRootModel(seat)
+    if not seat or not seat:IsA("VehicleSeat") or isPassengerSeat(seat) or not vehicle then
+        return "no_vehicle"
+    end
+
+    local savedCollide = {}
+    local function setModelNoclip(model, enabled)
+        if not model then return end
+        for _, p in ipairs(model:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if enabled then
+                    if savedCollide[p] == nil then
+                        savedCollide[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                elseif savedCollide[p] ~= nil then
+                    p.CanCollide = savedCollide[p]
+                end
+            end
+        end
+    end
+
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    bv.Velocity = Vector3.zero
+    bv.Parent = seat
+
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+    bg.P = 9e4
+    bg.CFrame = seat.CFrame
+    bg.Parent = seat
+
+    local groundParams = buildGroundParams(vehicle, char)
+    local seatClearance = measureSeatClearance(vehicle, seat)
+    local stopDist = (mode == "deliver") and 3.0 or 4.0
+    local startHoriz = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
+
+    state.isAutoMoving = true
+    local stepConn = RunService.Stepped:Connect(function()
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
+    end)
+
+    local reason = "arrived"
+    local lastStreamAt = 0
+    local savedSeatAnchor = false
+    seat.Anchored = false
+
+    -- Sama seperti GoRide Pickup: langsung teleport ke 40 studs sebelum titik ambil box, lalu jalan pelan
+    if mode == "pickup_box" and startHoriz > 45 then
+        local dirToBox = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Unit
+        local preBoxPos = Vector3.new(
+            targetPos.X - dirToBox.X * 40,
+            targetPos.Y,
+            targetPos.Z - dirToBox.Z * 40
+        )
+        if courierStatusLbl then
+            courierStatusLbl.Text = "Status: Teleport ke 40 studs sebelum Box Courier..."
+        end
+        teleportVehicleSafeToXZ(seat, vehicle, char, preBoxPos, targetPos, groundParams, seatClearance)
+        task.wait(0.25)
+        seat.Anchored = savedSeatAnchor
+    end
+
+    if mode == "deliver" then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            hum.PlatformStand = false
+        end)
+    end
+
+    while state.running and state.autoCourier do
+        if not hum or hum.Health <= 0 or not seat or not seat.Parent then
+            reason = "unseated"
+            break
+        end
+        if hum.SeatPart ~= seat then
+            bv.Velocity = Vector3.zero
+            zeroModelPhysics(vehicle, char)
+            seat.Anchored = true
+            local recovered = false
+            local recoverEnd = os.clock() + 0.8
+            while state.running and state.autoCourier and hum.Health > 0 and seat.Parent and os.clock() < recoverEnd do
+                if hum.SeatPart == seat then
+                    recovered = true
+                    break
+                end
+                if hum.SeatPart and hum.SeatPart ~= seat then
+                    hum.Sit = false
+                    task.wait(0.05)
+                end
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
+                end
+                pcall(function() seat:Sit(hum) end)
+                task.wait(0.08)
+            end
+            seat.Anchored = savedSeatAnchor
+            if not recovered and hum.SeatPart ~= seat then
+                reason = "unseated"
+                break
+            end
+        end
+
+        setModelNoclip(vehicle, true)
+        setModelNoclip(char, true)
+        RunService.Heartbeat:Wait()
+
+        if mode == "pickup_box" then
+            local beamPos = findCourierBeamTarget(char)
+            if beamPos or getCourierBoxTool() then
+                reason = "phase_changed"
+                break
+            end
+        elseif mode == "deliver" then
+            local beamPos = findCourierBeamTarget(char)
+            if not beamPos and not getCourierBoxTool() then
+                reason = "phase_changed"
+                break
+            end
+            local boxTool, isEquipped = getCourierBoxTool()
+            if boxTool and not isEquipped then
+                pcall(function() hum:EquipTool(boxTool) end)
+            end
+        end
+
+        local curPos = (targetObj and targetObj.Parent and ((targetObj:IsA("Attachment") and targetObj.WorldPosition) or (targetObj:IsA("BasePart") and targetObj.Position))) or targetPos
+        local horizDiff = Vector3.new(curPos.X - seat.Position.X, 0, curPos.Z - seat.Position.Z)
+        local horizDist = horizDiff.Magnitude
+        if horizDist <= stopDist then
+            reason = "arrived"
+            break
+        end
+
+        local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
+        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
+
+        local moveSpeed = state.courierSpeed
+        if horizDist <= 16 then
+            moveSpeed = math.clamp(horizDist * 1.1, 6, 12)
+        elseif horizDist <= 30 then
+            moveSpeed = math.min(moveSpeed, 18)
+        elseif horizDist <= 55 then
+            moveSpeed = math.min(moveSpeed, 35)
+        end
+
+        if courierStatusLbl then
+            if mode == "pickup_box" then
+                courierStatusLbl.Text = string.format("Status: Ambil Box Courier (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+            else
+                local pct = (startHoriz > 0.1) and math.clamp(math.floor(((startHoriz - horizDist) / startHoriz) * 100), 0, 100) or 100
+                courierStatusLbl.Text = string.format("Status: Antar Paket %d%% (%d studs)", pct, math.floor(horizDist))
+            end
+        end
+
+        if horizDist > 20 and (os.clock() - lastStreamAt >= 0.35) then
+            lastStreamAt = os.clock()
+            requestForwardStream(seat.Position, dirXZ)
+        end
+
+        if mode == "deliver" then
+            seat.Anchored = false
+            local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
+            local aheadGround = findGroundAt(seat.Position + dirXZ * 20, seat.Position.Y, groundParams, 18, 40)
+            if not underHit or (horizDist > 20 and not aheadGround) then
+                local landHit = nil
+                local scanStart = underHit and 24 or 10
+                local maxScan = math.min(horizDist, 4000)
+                if maxScan >= scanStart then
+                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, scanStart, maxScan, 10, 45, 180, true)
+                end
+                if landHit then
+                    local innerHit = findGroundAt(landHit.Position + dirXZ * 12, landHit.Position.Y, groundParams, 18, 40)
+                        or findGroundAt(landHit.Position + dirXZ * 6, landHit.Position.Y, groundParams, 18, 40)
+                    if innerHit then
+                        landHit = innerHit
+                    end
+                    local curPivot = vehicle:GetPivot()
+                    local seatToPivotLocal = seat.CFrame:ToObjectSpace(curPivot)
+                    local lookCF = CFrame.lookAt(Vector3.zero, dirXZ)
+                    local _, yaw, _ = lookCF:ToEulerAnglesYXZ()
+                    local tpY = landHit.Position.Y + seatClearance + 0.35
+                    local newSeatCF = CFrame.new(Vector3.new(landHit.Position.X, tpY, landHit.Position.Z)) * CFrame.Angles(0, yaw, 0)
+                    vehicle:PivotTo(newSeatCF * seatToPivotLocal)
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
+                else
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
+                end
+            else
+                local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
+                local desiredY = groundY + seatClearance
+                local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+            end
+        else
+            seat.Anchored = false
+            local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
+            local desiredY = underHit and (underHit.Position.Y + seatClearance) or seat.Position.Y
+            local vy = underHit and math.clamp((desiredY - seat.Position.Y) * 6, -22, 22) or 0
+            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+        end
+    end
+
+    seat.Anchored = savedSeatAnchor
+    seat.Throttle = 0
+    seat.Steer = 0
+    for _ = 1, 8 do
+        if not state.running then break end
+        if bv.Velocity.Magnitude <= 2 then break end
+        bv.Velocity = bv.Velocity * 0.6
+        RunService.Heartbeat:Wait()
+    end
+    bv.Velocity = Vector3.zero
+
+    if stepConn then
+        stepConn:Disconnect()
+    end
+    setModelNoclip(vehicle, false)
+    setModelNoclip(char, false)
+    bv:Destroy()
+    bg:Destroy()
+    if mode == "deliver" and hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        end)
+    end
+    zeroModelPhysics(vehicle, char)
+    state.isAutoMoving = false
+    return reason
+end
+
 task.spawn(function()
     local lastCourierJobAt = 0
+    local lastCourierChar = LocalPlayer.Character
     while state.running do
         if state.autoCourier then
             local okCourier, errCourier = pcall(function()
+                local curChar = LocalPlayer.Character
+                local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+                local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+                if curChar ~= lastCourierChar or not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                    lastCourierChar = curChar
+                    state.isAutoMoving = false
+                    if not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                        if courierStatusLbl then
+                            courierStatusLbl.Text = "Status: Karakter mati/reset! Menunggu respawn..."
+                        end
+                        return
+                    end
+                    task.wait(0.6)
+                end
+
                 if not isOnCourierTeam() then
                     if os.clock() - lastCourierJobAt >= 1.5 then
                         lastCourierJobAt = os.clock()
@@ -3828,76 +4085,37 @@ task.spawn(function()
                 local seat, vehicle = ensureSeatedDriverSeat(function() return state.autoCourier end)
                 local targetPos, targetObj, mode = findCourierTargetPos(seat and seat.Position or nil)
                 if targetPos and seat and vehicle then
-                    local char = LocalPlayer.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if mode == "deliver" and hum then
-                        local boxTool, isEquipped = getCourierBoxTool()
-                        if boxTool and not isEquipped then
-                            pcall(function() hum:EquipTool(boxTool) end)
-                        end
-                    end
-
-                    local groundParams = buildGroundParams(vehicle, char)
-                    local seatClearance = measureSeatClearance(vehicle, seat)
-                    local bv = Instance.new("BodyVelocity")
-                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-                    bv.Velocity = Vector3.zero
-                    bv.Parent = seat
-                    local bg = Instance.new("BodyGyro")
-                    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-                    bg.P = 9e4
-                    bg.CFrame = seat.CFrame
-                    bg.Parent = seat
-
-                    while state.running and state.autoCourier and hum and hum.Health > 0 and hum.SeatPart == seat do
-                        local curPos = (targetObj and targetObj.Parent and ((targetObj:IsA("Attachment") and targetObj.WorldPosition) or (targetObj:IsA("BasePart") and targetObj.Position))) or targetPos
-                        local diff = Vector3.new(curPos.X - seat.Position.X, 0, curPos.Z - seat.Position.Z)
-                        local dist = diff.Magnitude
-                        if dist <= 6 then
-                            break
-                        end
-                        local dirXZ = diff.Unit
-                        bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
-                        local spd = (dist <= 20) and math.clamp(dist * 1.1, 8, 16) or state.courierSpeed
-                        local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
-                        local vy = 0
-                        if underHit then
-                            vy = math.clamp(((underHit.Position.Y + seatClearance) - seat.Position.Y) * 6, -22, 22)
-                        end
-                        bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
-                        if courierStatusLbl then
-                            local labelPrefix = (mode == "pickup_box") and "Ambil Box Courier" or "Antar Paket Courier"
-                            courierStatusLbl.Text = string.format("Status: %s (%d studs)", labelPrefix, math.floor(dist))
-                        end
-                        RunService.Heartbeat:Wait()
-                    end
-
-                    bv:Destroy()
-                    bg:Destroy()
-                    zeroModelPhysics(vehicle, char)
-                    if targetObj and targetObj.Parent then
-                        local prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                        if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
-                            pcall(fireproximityprompt, prompt)
-                        elseif targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
-                            local root = char and char:FindFirstChild("HumanoidRootPart")
-                            if root then
-                                pcall(firetouchinterest, root, targetObj, 0)
-                                task.wait(0.05)
-                                pcall(firetouchinterest, root, targetObj, 1)
+                    local res = driveCourierToTarget(targetPos, targetObj, mode)
+                    if res == "arrived" then
+                        if targetObj and targetObj.Parent then
+                            local prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
+                                pcall(fireproximityprompt, prompt)
+                            elseif targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
+                                local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                                if root then
+                                    pcall(firetouchinterest, root, targetObj, 0)
+                                    task.wait(0.05)
+                                    pcall(firetouchinterest, root, targetObj, 1)
+                                end
                             end
                         end
+                        task.wait(0.5)
                     end
-                    task.wait(0.4)
                 elseif courierStatusLbl then
                     courierStatusLbl.Text = "Status: Standby Courier, menunggu titik paket..."
                 end
             end)
-            if not okCourier and courierStatusLbl then
-                courierStatusLbl.Text = "Error Courier: " .. tostring(errCourier)
+            if not okCourier then
+                state.isAutoMoving = false
+                if courierStatusLbl then
+                    courierStatusLbl.Text = "Error Courier: " .. tostring(errCourier)
+                end
             end
+        else
+            state.isAutoMoving = false
         end
-        task.wait(0.35)
+        task.wait(0.3)
     end
 end)
 
