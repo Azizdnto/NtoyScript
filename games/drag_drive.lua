@@ -1592,18 +1592,17 @@ end
 
 local function getTargetPos(targetPart)
     if not targetPart then return Vector3.zero end
-    local char = LocalPlayer.Character
-    local beam = targetPart:FindFirstChildWhichIsA("Beam", true)
-    if beam then
-        for _, att in ipairs({ beam.Attachment1, beam.Attachment0 }) do
-            if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
-                return att.WorldPosition
-            end
-        end
-    end
     local att = targetPart:FindFirstChild("RideGO_TargetAtt", true)
     if att and att:IsA("Attachment") then
         return att.WorldPosition
+    end
+    local char = LocalPlayer.Character
+    local beam = targetPart:FindFirstChildWhichIsA("Beam", true)
+    if beam and beam.Attachment1 and beam.Attachment1:IsA("Attachment") then
+        local a1 = beam.Attachment1
+        if not char or not a1:IsDescendantOf(char) then
+            return a1.WorldPosition
+        end
     end
     return targetPart.Position
 end
@@ -2309,6 +2308,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         if phase == "pickup" and (targetPos - initialTargetPos).Magnitude > 25 then
             reason = "phase_changed"
             break
+        elseif phase == "dropoff" and getMissionPhase(app, guideTarget, seat) == "pickup" then
+            reason = "phase_changed"
+            break
         end
 
         local horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
@@ -2806,12 +2808,24 @@ task.spawn(function()
                 local guideTarget = getActiveGuideTarget(missions)
 
                 if guideTarget and guideTarget:IsA("BasePart") then
-                    if guideTarget ~= lastMissionTarget then
+                    local isNewMission = (guideTarget ~= lastMissionTarget)
+                    if isNewMission then
                         lastMissionTarget = guideTarget
                         lastOrderToken = nil
+                        local waitPosEnd = os.clock() + 0.5
+                        while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < waitPosEnd do
+                            local p = getTargetPos(guideTarget)
+                            if p.Magnitude > 5 then
+                                break
+                            end
+                            task.wait(0.05)
+                        end
                     end
                     if seat and vehicle then
                         local phase = getMissionPhase(app, guideTarget, seat)
+                        if isNewMission and not isPassengerInVehicleSeat2(vehicle, seat) then
+                            phase = "pickup"
+                        end
                         local targetPos = getTargetPos(guideTarget)
                         local horizDist = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
                         local stopDist = (phase == "dropoff") and 6.0 or 4.0
