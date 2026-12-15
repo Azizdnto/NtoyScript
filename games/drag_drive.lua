@@ -2161,10 +2161,9 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
                 if hum and hum.SeatPart ~= seat then
                     pcall(function() seat:Sit(hum) end)
                 end
-                local dt = math.clamp(os.clock() - lastFrameAt, 0.01, 0.1)
+                local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
         lastFrameAt = os.clock()
         ensureMovers()
-        RunService.Heartbeat:Wait()
             end
             seat.Anchored = savedAnchor
             return true
@@ -2306,10 +2305,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         setModelNoclip(getPassengerModel(), true)
-        local dt = math.clamp(os.clock() - lastFrameAt, 0.01, 0.1)
+        local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
         lastFrameAt = os.clock()
         ensureMovers()
-        RunService.Heartbeat:Wait()
 
         local targetPos = getTargetPos(guideTarget)
         if phase == "pickup" and (targetPos - initialTargetPos).Magnitude > 25 then
@@ -2458,8 +2456,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             if (lastMoveCheckDist - horizDist) >= 2 then
                 lastMoveCheckDist = horizDist
                 lastMoveCheckAt = os.clock()
-                glideFallback = false
-            elseif os.clock() - lastMoveCheckAt >= 0.9 then
+            elseif not glideFallback and (os.clock() - lastMoveCheckAt >= 0.9) then
                 lastMoveCheckAt = os.clock()
                 glideFallback = true
                 for _, p in ipairs(vehicle:GetDescendants()) do
@@ -2482,6 +2479,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
             local desiredY = groundY + seatClearance
             if glideFallback then
+                bv.Velocity = Vector3.zero
                 local stepDist = math.min(horizDist, moveSpeed * dt)
                 local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
                 teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
@@ -2501,10 +2499,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         if not state.running then break end
         if bv.Velocity.Magnitude <= 2 then break end
         bv.Velocity = bv.Velocity * 0.6
-        local dt = math.clamp(os.clock() - lastFrameAt, 0.01, 0.1)
+        local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
         lastFrameAt = os.clock()
         ensureMovers()
-        RunService.Heartbeat:Wait()
     end
     bv.Velocity = Vector3.zero
 
@@ -2519,10 +2516,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     break
                 end
                 bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -10, 14), 0)
-                local dt = math.clamp(os.clock() - lastFrameAt, 0.01, 0.1)
+                local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
         lastFrameAt = os.clock()
         ensureMovers()
-        RunService.Heartbeat:Wait()
             end
             bv.Velocity = Vector3.zero
             teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, targetY, seat.Position.Z))
@@ -2542,10 +2538,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     while state.running and os.clock() < holdUntil do
         bv.Velocity = Vector3.zero
         zeroModelPhysics(vehicle, char)
-        local dt = math.clamp(os.clock() - lastFrameAt, 0.01, 0.1)
+        local dt = math.clamp(RunService.Heartbeat:Wait(), 0.005, 0.05)
         lastFrameAt = os.clock()
         ensureMovers()
-        RunService.Heartbeat:Wait()
     end
 
     bv:Destroy()
