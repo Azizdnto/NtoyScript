@@ -1592,17 +1592,18 @@ end
 
 local function getTargetPos(targetPart)
     if not targetPart then return Vector3.zero end
+    local char = LocalPlayer.Character
+    local beam = targetPart:FindFirstChildWhichIsA("Beam", true)
+    if beam then
+        for _, att in ipairs({ beam.Attachment1, beam.Attachment0 }) do
+            if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
+                return att.WorldPosition
+            end
+        end
+    end
     local att = targetPart:FindFirstChild("RideGO_TargetAtt", true)
     if att and att:IsA("Attachment") then
         return att.WorldPosition
-    end
-    local char = LocalPlayer.Character
-    local beam = targetPart:FindFirstChildWhichIsA("Beam", true)
-    if beam and beam.Attachment1 and beam.Attachment1:IsA("Attachment") then
-        local a1 = beam.Attachment1
-        if not char or not a1:IsDescendantOf(char) then
-            return a1.WorldPosition
-        end
     end
     return targetPart.Position
 end
@@ -2308,9 +2309,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         if phase == "pickup" and (targetPos - initialTargetPos).Magnitude > 25 then
             reason = "phase_changed"
             break
-        elseif phase == "dropoff" and getMissionPhase(app, guideTarget, seat) == "pickup" then
-            reason = "phase_changed"
-            break
         end
 
         local horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
@@ -2417,122 +2415,125 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             requestForwardStream(seat.Position, dirXZ)
         end
 
-        -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
-        local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
-        local aheadDist = math.clamp(moveSpeed * 0.22, 1, 1000)
-        local needAheadCheck = (horizDist > aheadDist + 6)
-        local aheadUp = (phase == "dropoff") and 18 or 6
-        local aheadDown = (phase == "dropoff") and 40 or 30
-        local aheadHit = needAheadCheck and findGroundAt(seat.Position + dirXZ * aheadDist, seat.Position.Y, groundParams, aheadUp, aheadDown) or underHit
-
-        if not underHit or (needAheadCheck and not aheadHit) then
-            bv.Velocity = Vector3.zero
-            zeroModelPhysics(vehicle, char)
-            local wasVoid = (not underHit)
-            if wasVoid then
-                seat.Anchored = true
+        if phase == "dropoff" then
+            seat.Anchored = false
+            local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
+            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 18, 40)
+            local vy = 0
+            if underHit or aheadGround then
+                local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
+                    or (underHit and underHit.Position.Y)
+                    or aheadGround.Position.Y
+                local desiredY = groundY + seatClearance
+                vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
             end
+            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+        else
+            -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
+            local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
+            local aheadDist = math.clamp(moveSpeed * 0.22, 1, 1000)
+            local needAheadCheck = (horizDist > aheadDist + 6)
+            local aheadUp = (phase == "dropoff") and 18 or 6
+            local aheadDown = (phase == "dropoff") and 40 or 30
+            local aheadHit = needAheadCheck and findGroundAt(seat.Position + dirXZ * aheadDist, seat.Position.Y, groundParams, aheadUp, aheadDown) or underHit
 
-            requestForwardStream(seat.Position, dirXZ)
-            local scanMin = wasVoid and 6 or (aheadDist + 2)
-            local maxScan = math.min(horizDist, 280)
-            local bridgeHit = nil
-            if maxScan >= scanMin then
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 35, 150, true)
-            end
-
-            if not bridgeHit and horizDist > 280 then
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
-            end
-
-            if phase == "dropoff" and not bridgeHit and horizDist > 450 then
-                if os.clock() - lastStreamAt >= 0.35 then
-                    lastStreamAt = os.clock()
-                    task.spawn(function()
-                        pcall(function()
-                            LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * math.min(horizDist, 600))
-                        end)
-                    end)
+            if not underHit or (needAheadCheck and not aheadHit) then
+                bv.Velocity = Vector3.zero
+                zeroModelPhysics(vehicle, char)
+                local wasVoid = (not underHit)
+                if wasVoid then
+                    seat.Anchored = true
                 end
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 10000), 16, 45, 180, true)
-            end
 
-            if not bridgeHit and horizDist <= 16 then
-                bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
-            end
+                requestForwardStream(seat.Position, dirXZ)
+                local scanMin = wasVoid and 6 or (aheadDist + 2)
+                local maxScan = math.min(horizDist, 280)
+                local bridgeHit = nil
+                if maxScan >= scanMin then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanMin, maxScan, 8, 35, 150, true)
+                end
 
-            if bridgeHit then
-                local tpY = bridgeHit.Position.Y + seatClearance + 0.25
-                local targetSeatPos = Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z)
-                teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, dirXZ)
-                seat.Anchored = savedSeatAnchor
-                underHit = bridgeHit
-                if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 7. Teleport ke alas depan (" .. math.floor(horizDist) .. " studs)"
+                if not bridgeHit and horizDist > 280 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
+                end
+
+                if not bridgeHit and horizDist <= 16 then
+                    bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
+                end
+
+                if bridgeHit then
+                    local tpY = bridgeHit.Position.Y + seatClearance + 0.25
+                    local targetSeatPos = Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z)
+                    teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, dirXZ)
+                    seat.Anchored = savedSeatAnchor
+                    underHit = bridgeHit
+                    if rideStatusLbl then
+                        rideStatusLbl.Text = "Status: 7. Teleport ke alas depan (" .. math.floor(horizDist) .. " studs)"
+                    end
+                else
+                    if wasVoid then
+                        -- Tahan posisi aman di atas tempat sekarang sambil tunggu chunk termuat; jangan terbang di atas void
+                        if rideStatusLbl then
+                            rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
+                        end
+                        task.wait(0.18)
+                    else
+                        -- Masih ada alas di bawah (`underHit`), maju pelan mendekati tepi lalu pindai ulang
+                        seat.Anchored = savedSeatAnchor
+                        if (lastProgressDist - horizDist) >= 2 then
+                            lastProgressDist = horizDist
+                            lastProgressAt = os.clock()
+                        elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
+                            lastProgressAt = os.clock()
+                            glideActive = true
+                        end
+                        local desiredY = underHit.Position.Y + seatClearance
+                        if glideActive then
+                            bv.Velocity = Vector3.zero
+                            local stepDist = math.min(horizDist, math.min(moveSpeed, 45) * dt)
+                            local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
+                            teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
+                            zeroModelPhysics(vehicle, char)
+                        else
+                            local vy = math.clamp((desiredY - seat.Position.Y) * 6, -15, 15)
+                            bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 25), vy, dirXZ.Z * math.min(moveSpeed, 25))
+                        end
+                    end
                 end
             else
-                if wasVoid then
-                    -- Tahan posisi aman di atas tempat sekarang sambil tunggu chunk termuat; jangan terbang di atas void
-                    if rideStatusLbl then
-                        rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
-                    end
-                    task.wait(0.18)
-                else
-                    -- Masih ada alas di bawah (`underHit`), maju pelan mendekati tepi lalu pindai ulang
-                    seat.Anchored = savedSeatAnchor
-                    if (lastProgressDist - horizDist) >= 2 then
-                        lastProgressDist = horizDist
-                        lastProgressAt = os.clock()
-                    elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
-                        lastProgressAt = os.clock()
-                        glideActive = true
-                    end
-                    local desiredY = underHit.Position.Y + seatClearance
-                    if glideActive then
-                        bv.Velocity = Vector3.zero
-                        local stepDist = math.min(horizDist, math.min(moveSpeed, 45) * dt)
-                        local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
-                        teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
-                        zeroModelPhysics(vehicle, char)
-                    else
-                        local vy = math.clamp((desiredY - seat.Position.Y) * 6, -15, 15)
-                        bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 25), vy, dirXZ.Z * math.min(moveSpeed, 25))
-                    end
-                end
-            end
-        else
-            seat.Anchored = false
-            if (lastProgressDist - horizDist) >= 2 then
-                lastProgressDist = horizDist
-                lastProgressAt = os.clock()
-            elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
-                lastProgressAt = os.clock()
-                glideActive = true
-                for _, p in ipairs(vehicle:GetDescendants()) do
-                    if p:IsA("BasePart") and p.Anchored then
-                        p.Anchored = false
-                    end
-                end
-                if char then
-                    for _, p in ipairs(char:GetDescendants()) do
+                seat.Anchored = false
+                if (lastProgressDist - horizDist) >= 2 then
+                    lastProgressDist = horizDist
+                    lastProgressAt = os.clock()
+                elseif not glideActive and (os.clock() - lastProgressAt >= 1.0) then
+                    lastProgressAt = os.clock()
+                    glideActive = true
+                    for _, p in ipairs(vehicle:GetDescendants()) do
                         if p:IsA("BasePart") and p.Anchored then
                             p.Anchored = false
                         end
                     end
+                    if char then
+                        for _, p in ipairs(char:GetDescendants()) do
+                            if p:IsA("BasePart") and p.Anchored then
+                                p.Anchored = false
+                            end
+                        end
+                    end
                 end
-            end
-            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
-            local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
-            local desiredY = groundY + seatClearance
-            if glideActive then
-                bv.Velocity = Vector3.zero
-                local stepDist = math.min(horizDist, moveSpeed * dt)
-                local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
-                teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
-                zeroModelPhysics(vehicle, char)
-            else
-                local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
-                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+                local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
+                local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
+                local desiredY = groundY + seatClearance
+                if glideActive then
+                    bv.Velocity = Vector3.zero
+                    local stepDist = math.min(horizDist, moveSpeed * dt)
+                    local nextPos = Vector3.new(seat.Position.X + dirXZ.X * stepDist, desiredY, seat.Position.Z + dirXZ.Z * stepDist)
+                    teleportVehicleToSeatPos(vehicle, seat, char, nextPos, dirXZ)
+                    zeroModelPhysics(vehicle, char)
+                else
+                    local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+                end
             end
         end
     end
@@ -2563,7 +2564,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 RunService.Heartbeat:Wait()
             end
             bv.Velocity = Vector3.zero
-            teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, targetY, seat.Position.Z))
+            if phase ~= "dropoff" then
+                teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, targetY, seat.Position.Z))
+            end
         end
     end
 
@@ -2808,24 +2811,12 @@ task.spawn(function()
                 local guideTarget = getActiveGuideTarget(missions)
 
                 if guideTarget and guideTarget:IsA("BasePart") then
-                    local isNewMission = (guideTarget ~= lastMissionTarget)
-                    if isNewMission then
+                    if guideTarget ~= lastMissionTarget then
                         lastMissionTarget = guideTarget
                         lastOrderToken = nil
-                        local waitPosEnd = os.clock() + 0.5
-                        while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < waitPosEnd do
-                            local p = getTargetPos(guideTarget)
-                            if p.Magnitude > 5 then
-                                break
-                            end
-                            task.wait(0.05)
-                        end
                     end
                     if seat and vehicle then
                         local phase = getMissionPhase(app, guideTarget, seat)
-                        if isNewMission and not isPassengerInVehicleSeat2(vehicle, seat) then
-                            phase = "pickup"
-                        end
                         local targetPos = getTargetPos(guideTarget)
                         local horizDist = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
                         local stopDist = (phase == "dropoff") and 6.0 or 4.0
