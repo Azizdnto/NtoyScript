@@ -1423,6 +1423,8 @@ local lastOnlineAt = 0
 local lastSpawnAt = 0
 local lastAcceptAt = 0
 local lastJobAt = 0
+local lastAckAt = 0
+local lastMissionTarget = nil
 
 local function fireButtonSignals(guiObj, includePress)
     if not guiObj or type(firesignal) ~= "function" then
@@ -1491,20 +1493,21 @@ local function dismissRideGoPopups(app)
             pcall(function() taxiEvent:FireServer("DismissIntro") end)
         end
         local card = intro:FindFirstChild("Card")
-        clickGuiButton(card and card:FindFirstChild("GotItBtn"))
+        clickGuiButton((card and card:FindFirstChild("GotItBtn", true)) or intro:FindFirstChild("GotItBtn", true))
         acted = true
     end
     local rankUp = app:FindFirstChild("RankUpOverlay")
     if rankUp and rankUp.Visible then
-        clickGuiButton(rankUp:FindFirstChild("ContinueButton"))
+        clickGuiButton(rankUp:FindFirstChild("ContinueButton", true))
         acted = true
     end
     local complete = app:FindFirstChild("CompleteOverlay")
     if complete and complete.Visible then
-        if taxiEvent then
+        if taxiEvent and (os.clock() - lastAckAt >= 0.8) then
+            lastAckAt = os.clock()
             pcall(function() taxiEvent:FireServer("AckTripComplete") end)
         end
-        clickGuiButton(complete:FindFirstChild("DoneButton"))
+        clickGuiButton(complete:FindFirstChild("DoneButton", true))
         acted = true
     end
     return acted
@@ -2708,6 +2711,16 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
                 rideStatusLbl.Text = "Status: Penumpang sudah duduk di seat 2! Lanjut antar..."
             end
             break
+        elseif phase == "dropoff" then
+            local complete = app and app:FindFirstChild("CompleteOverlay")
+            if (complete and complete.Visible) or (not isPassengerInSeat2() and not getPassengerModel()) then
+                dismissRideGoPopups(app)
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Status: Penumpang sudah turun! Menunggu orderan baru..."
+                end
+                task.wait(0.25)
+                break
+            end
         end
         task.wait(0.12)
     end
@@ -2755,7 +2768,10 @@ task.spawn(function()
                 local guideTarget = getActiveGuideTarget(missions)
 
                 if guideTarget and guideTarget:IsA("BasePart") then
-                    lastOrderToken = nil
+                    if guideTarget ~= lastMissionTarget then
+                        lastMissionTarget = guideTarget
+                        lastOrderToken = nil
+                    end
                     if seat and vehicle then
                         local phase = getMissionPhase(app, guideTarget, seat)
                         local targetPos = getTargetPos(guideTarget)
@@ -2772,11 +2788,21 @@ task.spawn(function()
                         end
                     end
                 else
+                    lastMissionTarget = nil
                     dropoffTrack.key = nil
                     dropoffTrack.startPos = nil
                     dropoffTrack.totalDistance = 0
                     dropoffTrack.teleportDone = false
                     dropoffTrack.pauseDone = false
+                    if lastOrderToken and taxiEvent and (os.clock() - lastAcceptAt >= 0.8) then
+                        lastAcceptAt = os.clock()
+                        if rideStatusLbl then
+                            rideStatusLbl.Text = "Status: 4. Slide to Accept orderan..."
+                        end
+                        pcall(function()
+                            taxiEvent:FireServer("AcceptOrder", lastOrderToken)
+                        end)
+                    end
                     if app then
                         tryAcceptOrderOverlay(app)
                     end
