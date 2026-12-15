@@ -2281,8 +2281,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Dropoff: saat jarak <= 40 studs, rem halus & berhenti dulu 20 detik tanpa mati lalu lanjut jalan ke titik dropoff
-        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 2000
+        -- Dropoff: setelah teleport 40% (sisa <= 60% dari total jarak dropoff), berhenti aman dulu lalu lanjut ke titik dropoff
+        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= (dropoffStartDist * (1 - TELEPORT_PROGRESS) + 5)
          and horizDist > stopDist then
             dropoffTrack.pauseDone = true
             pcall(function()
