@@ -2128,7 +2128,17 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
     return false
 end
 
--- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (jalan 80% -> TP dropoff -> anchor)
+local TELEPORT_PROGRESS = 0.2
+local REMAINING_DISTANCE = 1000
+
+local dropoffTrack = {
+    key = nil,
+    startPos = nil,
+    totalDistance = 0,
+    teleportDone = false,
+}
+
+-- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (20% -> TP sisa 1000 studs -> lanjut jalan)
 local function driveToTargetGroundSafe(guideTarget, phase)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -2203,7 +2213,21 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     local dropoffStartDist = startHoriz
-    local didDropoffPreTp = false
+    if phase == "dropoff" then
+        local targetKey = string.format("%d_%d", math.floor(initialTargetPos.X / 15), math.floor(initialTargetPos.Z / 15))
+        if dropoffTrack.key ~= targetKey or not dropoffTrack.startPos then
+            dropoffTrack.key = targetKey
+            dropoffTrack.startPos = seat.Position
+            dropoffTrack.totalDistance = startHoriz
+            dropoffTrack.teleportDone = false
+        end
+        dropoffStartDist = dropoffTrack.totalDistance
+    else
+        dropoffTrack.key = nil
+        dropoffTrack.startPos = nil
+        dropoffTrack.totalDistance = 0
+        dropoffTrack.teleportDone = false
+    end
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2232,22 +2256,24 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport ke 35 studs sebelum dropoff & masuk perlahan ke titik tujuan
-        if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 then
-            local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
-            if traveledPct >= 0.80 then
-                didDropoffPreTp = true
+        -- Dropoff: pantau progress perjalanan; jika >= 20% dan totalDistance > 1000 studs, teleport 1x ke sisa 1000 studs sebelum dropoff
+        if phase == "dropoff" and not dropoffTrack.teleportDone and dropoffTrack.totalDistance > REMAINING_DISTANCE and dropoffTrack.startPos then
+            local traveled = Vector3.new(seat.Position.X - dropoffTrack.startPos.X, 0, seat.Position.Z - dropoffTrack.startPos.Z).Magnitude
+            local progress = traveled / dropoffTrack.totalDistance
+            if progress >= TELEPORT_PROGRESS then
+                dropoffTrack.teleportDone = true
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke dekat Dropoff..."
+                    rideStatusLbl.Text = string.format("Status: %d%% tercapai! Teleport ke %d studs sebelum Dropoff...", math.floor(TELEPORT_PROGRESS * 100), REMAINING_DISTANCE)
                 end
                 bv.Velocity = Vector3.zero
-                local preDropoffPos = Vector3.new(
-                    targetPos.X - dirXZ.X * 35,
+                local arah = Vector3.new(targetPos.X - dropoffTrack.startPos.X, 0, targetPos.Z - dropoffTrack.startPos.Z).Unit
+                local posisiTeleport = Vector3.new(
+                    targetPos.X - arah.X * REMAINING_DISTANCE,
                     targetPos.Y,
-                    targetPos.Z - dirXZ.Z * 35
+                    targetPos.Z - arah.Z * REMAINING_DISTANCE
                 )
-                teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
-                task.wait(0.25)
+                teleportVehicleSafeToXZ(seat, vehicle, char, posisiTeleport, targetPos, groundParams, seatClearance)
+                task.wait(0.2)
                 seat.Anchored = savedSeatAnchor
                 horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
                 horizDist = horizDiff.Magnitude
@@ -2401,6 +2427,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     bv:Destroy()
     bg:Destroy()
     zeroModelPhysics(vehicle, char)
+    if reason == "arrived" and phase == "dropoff" then
+        dropoffTrack.key = nil
+        dropoffTrack.startPos = nil
+        dropoffTrack.totalDistance = 0
+        dropoffTrack.teleportDone = false
+    end
     state.isAutoMoving = false
     local endTarget = guideTarget.Parent and getTargetPos(guideTarget) or initialTargetPos
     local remainDist = Vector3.new(endTarget.X - seat.Position.X, 0, endTarget.Z - seat.Position.Z).Magnitude
@@ -2596,6 +2628,10 @@ task.spawn(function()
                         end
                     end
                 else
+                    dropoffTrack.key = nil
+                    dropoffTrack.startPos = nil
+                    dropoffTrack.totalDistance = 0
+                    dropoffTrack.teleportDone = false
                     if app then
                         tryAcceptOrderOverlay(app)
                     end
@@ -2605,14 +2641,26 @@ task.spawn(function()
                 end
             end)
             if not okLoop then
-                state.isAutoMoving = false
+                if reason == "arrived" and phase == "dropoff" then
+        dropoffTrack.key = nil
+        dropoffTrack.startPos = nil
+        dropoffTrack.totalDistance = 0
+        dropoffTrack.teleportDone = false
+    end
+    state.isAutoMoving = false
                 warn("[NtoyScript RideGO Error]", errLoop)
                 if rideStatusLbl then
                     rideStatusLbl.Text = "Error: " .. tostring(errLoop)
                 end
             end
         else
-            state.isAutoMoving = false
+            if reason == "arrived" and phase == "dropoff" then
+        dropoffTrack.key = nil
+        dropoffTrack.startPos = nil
+        dropoffTrack.totalDistance = 0
+        dropoffTrack.teleportDone = false
+    end
+    state.isAutoMoving = false
         end
         task.wait(0.25)
     end
