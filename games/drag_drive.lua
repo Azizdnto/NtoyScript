@@ -2135,16 +2135,27 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
     seat.Anchored = true
     zeroModelPhysics(vehicle, char)
 
-    local deadline = os.clock() + 3.0
+    local midPos = seat.Position:Lerp(destPos, 0.5)
+    local deadline = os.clock() + 1.5
     while state.running and os.clock() < deadline do
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(midPos)
+        end)
         pcall(function()
             LocalPlayer:RequestStreamAroundAsync(destPos)
         end)
-        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 160)
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 40, 180)
+        if not hit and facePos then
+            local toFace = Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z)
+            if toFace.Magnitude > 0.1 then
+                hit = findForwardGround(destPos, toFace.Unit, groundParams, 8, 80, 12, 45, 180, true)
+            end
+        end
         if hit then
-            local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
+            local landX, landZ = hit.Position.X, hit.Position.Z
+            local lookDir = facePos and Vector3.new(facePos.X - landX, 0, facePos.Z - landZ) or nil
             local landY = hit.Position.Y + seatClearance + 0.25
-            teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
+            teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(landX, landY, landZ), lookDir)
             for _ = 1, 10 do
                 zeroModelPhysics(vehicle, char)
                 if hum and hum.SeatPart ~= seat then
@@ -2155,13 +2166,17 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
             seat.Anchored = savedAnchor
             return true
         end
-        task.wait(0.25)
+        task.wait(0.2)
     end
 
     -- Jangan teleport ke ruang kosong/void jika alas tujuan belum ter-stream
     seat.Anchored = savedAnchor
     return false
 end
+
+local activeDropoffKey = nil
+local activeDropoffStartDist = nil
+local activeDropoffDidTp = false
 
 -- Step 5, 6, 7: Pickup (TP 40 studs sebelum pickup -> jalan pelan -> anchor) & Dropoff (jalan 80% -> TP dropoff -> anchor)
 local function driveToTargetGroundSafe(guideTarget, phase)
@@ -2243,7 +2258,20 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     local dropoffStartDist = startHoriz
-    local didDropoffPreTp = false
+    if phase == "dropoff" then
+        local targetKey = string.format("%d_%d", math.floor(initialTargetPos.X / 15), math.floor(initialTargetPos.Z / 15))
+        if activeDropoffKey ~= targetKey or not activeDropoffStartDist then
+            activeDropoffKey = targetKey
+            activeDropoffStartDist = startHoriz
+            activeDropoffDidTp = false
+        end
+        dropoffStartDist = math.max(activeDropoffStartDist, startHoriz)
+        activeDropoffStartDist = dropoffStartDist
+    else
+        activeDropoffKey = nil
+        activeDropoffStartDist = nil
+        activeDropoffDidTp = false
+    end
     local lastDropoffTpTry = 0
 
     while state.running and state.autoRideGo and guideTarget.Parent do
@@ -2275,7 +2303,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         -- Flowchart Dropoff: jalan sampai >= state.dropoffTpPercent (default 20%), lalu teleport ke state.dropoffPreDist (default 1000 studs) sebelum dropoff
         local preDist = math.max(35, state.dropoffPreDist or 1000)
-        if phase == "dropoff" and not didDropoffPreTp and state.dropoffTpPercent < 100 and horizDist > (preDist + 50) and (os.clock() - lastDropoffTpTry >= 1.5) then
+        if phase == "dropoff" and not activeDropoffDidTp and state.dropoffTpPercent < 100 and horizDist > (preDist + 50) and (os.clock() - lastDropoffTpTry >= 3.5) then
             local threshold = math.clamp((state.dropoffTpPercent or 20) / 100, 0.20, 0.99)
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
             if traveledPct >= threshold then
@@ -2291,7 +2319,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 )
                 local okTp = teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, targetPos, groundParams, seatClearance)
                 if okTp then
-                    didDropoffPreTp = true
+                    activeDropoffDidTp = true
                     task.wait(0.2)
                     seat.Anchored = savedSeatAnchor
                     horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
@@ -2652,6 +2680,9 @@ task.spawn(function()
                         end
                     end
                 else
+                    activeDropoffKey = nil
+                    activeDropoffStartDist = nil
+                    activeDropoffDidTp = false
                     if app then
                         tryAcceptOrderOverlay(app)
                     end
