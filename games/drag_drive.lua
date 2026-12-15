@@ -2281,23 +2281,57 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Dropoff: saat jarak <= 20 studs, berhenti dulu 20 detik lalu lanjut jalan ke titik dropoff
+        -- Dropoff: saat jarak <= 40 studs, rem halus & berhenti dulu 20 detik tanpa mati lalu lanjut jalan ke titik dropoff
         if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 40 and horizDist > stopDist then
             dropoffTrack.pauseDone = true
+            pcall(function()
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                hum.PlatformStand = false
+            end)
+            seat.Throttle = 0
+            seat.Steer = 0
+            for _ = 1, 6 do
+                bv.Velocity = bv.Velocity * 0.5
+                RunService.Heartbeat:Wait()
+            end
             bv.Velocity = Vector3.zero
             zeroModelPhysics(vehicle, char)
+
+            local pauseHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 40)
+            if pauseHit then
+                local safeY = pauseHit.Position.Y + seatClearance
+                teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, safeY, seat.Position.Z), dirXZ)
+                zeroModelPhysics(vehicle, char)
+            end
+
             seat.Anchored = true
             local pauseEnd = os.clock() + 20
             while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < pauseEnd do
                 if rideStatusLbl then
                     local remainSec = math.max(1, math.ceil(pauseEnd - os.clock()))
-                    rideStatusLbl.Text = string.format("Status: Berhenti di %d studs (%ds) sebelum Dropoff...", math.floor(horizDist), remainSec)
+                    rideStatusLbl.Text = string.format("Status: Berhenti aman di %d studs (%ds) sebelum Dropoff...", math.floor(horizDist), remainSec)
                 end
+                seat.Throttle = 0
+                seat.Steer = 0
                 bv.Velocity = Vector3.zero
                 zeroModelPhysics(vehicle, char)
+                if hum and hum.SeatPart ~= seat then
+                    pcall(function() seat:Sit(hum) end)
+                end
                 task.wait(0.2)
             end
+            zeroModelPhysics(vehicle, char)
             seat.Anchored = savedSeatAnchor
+            for _ = 1, 3 do
+                bv.Velocity = Vector3.zero
+                zeroModelPhysics(vehicle, char)
+                RunService.Heartbeat:Wait()
+            end
+            pcall(function()
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            end)
             lastProgressDist = horizDist
             lastProgressAt = os.clock()
         end
