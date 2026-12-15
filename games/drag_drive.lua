@@ -2300,6 +2300,14 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local lastProgressDist = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
     local lastProgressAt = os.clock()
     local glideActive = false
+    local dropoffCurSpeed = state.rideSpeed
+    if phase == "dropoff" then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            hum.PlatformStand = false
+        end)
+    end
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2429,13 +2437,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             local needAhead = (horizDist > aheadCheckDist + 6)
             local aheadGround = needAhead and findGroundAt(seat.Position + dirXZ * aheadCheckDist, seat.Position.Y, groundParams, 18, 40) or underHit
             if not underHit or (needAhead and not aheadGround) then
-                pcall(function()
-                    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-                    hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-                    hum.PlatformStand = false
-                end)
                 if underHit and bv.Velocity.Magnitude > 12 then
-                    -- Masih ada alas di bawah: rem bertahap secara mulus agar tidak dadakan & mati
+                    -- Masih ada alas di bawah: rem bertahap secara mulus tanpa anchor mendadak
                     seat.Anchored = false
                     seat.Throttle = 0
                     seat.Steer = 0
@@ -2451,7 +2454,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 end
                 bv.Velocity = Vector3.zero
                 zeroModelPhysics(vehicle, char)
-                seat.Anchored = true
+                if not underHit then
+                    seat.Anchored = true
+                end
                 requestForwardStream(seat.Position, dirXZ)
 
                 local bridgeHit = nil
@@ -2464,7 +2469,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
                 end
                 if bridgeHit then
-                    -- Jika titik mendarat berada di tepi lubang kedua, coba cari alas yang lebih lebar di depannya
                     local postHit = findGroundAt(bridgeHit.Position + dirXZ * 8, bridgeHit.Position.Y, groundParams, 18, 40)
                     if not postHit then
                         local landedDist = Vector3.new(bridgeHit.Position.X - seat.Position.X, 0, bridgeHit.Position.Z - seat.Position.Z).Magnitude
@@ -2482,11 +2486,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 end
 
                 if bridgeHit then
-                    pcall(function()
-                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-                        hum.PlatformStand = false
-                    end)
                     local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                     teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
                     bv.Velocity = Vector3.zero
@@ -2494,24 +2493,23 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     RunService.Heartbeat:Wait()
                     seat.Anchored = false
                     zeroModelPhysics(vehicle, char)
-                    pcall(function()
-                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-                    end)
+                    dropoffCurSpeed = math.min(moveSpeed, 18)
                 else
                     if rideStatusLbl then
                         rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
                     end
+                    dropoffCurSpeed = math.min(moveSpeed, 18)
                     task.wait(0.15)
                 end
             else
                 seat.Anchored = false
+                dropoffCurSpeed = math.min(moveSpeed, dropoffCurSpeed + 120 * dt)
                 local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
                     or (underHit and underHit.Position.Y)
                     or aheadGround.Position.Y
                 local desiredY = groundY + seatClearance
                 local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
-                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+                bv.Velocity = Vector3.new(dirXZ.X * dropoffCurSpeed, vy, dirXZ.Z * dropoffCurSpeed)
             end
         else
             -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
@@ -2674,6 +2672,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
     bv:Destroy()
     bg:Destroy()
+    if phase == "dropoff" and hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        end)
+    end
     zeroModelPhysics(vehicle, char)
     if reason == "arrived" and phase == "dropoff" then
         dropoffTrack.key = nil
