@@ -732,7 +732,7 @@ createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 120, state.rideSpeed, fu
     state.rideSpeed = v
 end)
 
-local rideActionCard = createCard(farmPage, 114, "RideGO Job Team6 Done Teleport")
+local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
 local selectJobBtn = Instance.new("TextButton")
 selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
 selectJobBtn.Position = UDim2.new(0, 14, 0, 10)
@@ -757,25 +757,13 @@ openPhoneBtn.Parent = rideActionCard
 addCorner(openPhoneBtn, 8)
 addStroke(openPhoneBtn, THEME.Green, 1, 0.4)
 
-local tpTargetBtn = Instance.new("TextButton")
-tpTargetBtn.Size = UDim2.new(1, -28, 0, 30)
-tpTargetBtn.Position = UDim2.new(0, 14, 0, 48)
-tpTargetBtn.BackgroundColor3 = Color3.fromRGB(36, 42, 68)
-tpTargetBtn.Text = "Teleport ke Target RideGO"
-tpTargetBtn.TextColor3 = THEME.Accent
-tpTargetBtn.Font = Enum.Font.GothamBold
-tpTargetBtn.TextSize = 12
-tpTargetBtn.Parent = rideActionCard
-addCorner(tpTargetBtn, 8)
-addStroke(tpTargetBtn, THEME.Accent, 1, 0.3)
-
 rideStatusLbl = makeLabel(rideActionCard, {
     Text = "Status: Siap (Naik motor dulu untuk hasil terbaik)",
     TextColor3 = THEME.Muted,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 86),
+    Position = UDim2.new(0, 14, 0, 50),
 })
 
 -- Vehicle Page Controls
@@ -1346,7 +1334,7 @@ local function moveToTargetSmooth(targetPart)
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Tepi map! Klik 'Teleport ke Target' atau arahkan ke jalan"
+                rideStatusLbl.Text = "Status: Tepi map! Arahkan motor ke jalan"
             end
             pcall(function()
                 LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
@@ -1424,97 +1412,6 @@ end)
 openPhoneBtn.MouseButton1Click:Connect(function()
     dismissRideGoPopups(getRideGoApp())
     rideStatusLbl.Text = "Status: Overlay DONE/GotIt diklik"
-end)
-
-local function teleportToGuideTarget()
-    local missions = workspace:FindFirstChild("ActiveMissions")
-    local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
-    if not guideTarget or not guideTarget:IsA("BasePart") then
-        rideStatusLbl.Text = "Status: Target RideGO belum ada!"
-        return
-    end
-
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not hum or not root then return end
-
-    local seat = hum.SeatPart
-    local vehicle = seat and seat:FindFirstAncestorOfClass("Model")
-    while vehicle and vehicle.Parent and vehicle.Parent ~= workspace and vehicle.Parent:IsA("Model") do
-        vehicle = vehicle.Parent
-    end
-
-    local curPos = (vehicle and vehicle:GetPivot().Position) or root.Position
-    local toTargetXZ = Vector3.new(guideTarget.Position.X - curPos.X, 0, guideTarget.Position.Z - curPos.Z)
-    local distXZ = toTargetXZ.Magnitude
-    local offsetBack = (distXZ > 30) and 25 or math.max(0, distXZ - 8)
-    local dirXZ = (distXZ > 0.1) and toTargetXZ.Unit or Vector3.new(0, 0, -1)
-    local approachXZ = Vector3.new(
-        guideTarget.Position.X - dirXZ.X * offsetBack,
-        guideTarget.Position.Y,
-        guideTarget.Position.Z - dirXZ.Z * offsetBack
-    )
-
-    rideStatusLbl.Text = "Status: Memuat jalan di area tujuan..."
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local exclude = { char, missions }
-    if vehicle then
-        table.insert(exclude, vehicle)
-    end
-    params.FilterDescendantsInstances = exclude
-
-    -- Tunggu sampai permukaan jalan di titik tujuan benar-benar termuat agar tidak jatuh ke void
-    local hit = nil
-    local deadline = os.clock() + 2.5
-    while state.running and os.clock() < deadline do
-        pcall(function()
-            LocalPlayer:RequestStreamAroundAsync(approachXZ)
-        end)
-        hit = workspace:Raycast(approachXZ + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
-        if hit then
-            break
-        end
-        task.wait(0.25)
-    end
-
-    if not hit then
-        rideStatusLbl.Text = "Status: Jalan tujuan belum termuat, coba klik lagi"
-        return
-    end
-
-    local destPos = Vector3.new(approachXZ.X, hit.Position.Y + 4.5, approachXZ.Z)
-
-    if vehicle and seat then
-        local savedAnchor = seat.Anchored
-        seat.Anchored = true
-
-        local curPivot = vehicle:GetPivot()
-        local rot = curPivot - curPivot.Position
-        local pivotOffset = curPivot.Position - seat.Position
-        vehicle:PivotTo(CFrame.new(destPos + pivotOffset) * rot)
-        for _, p in ipairs(vehicle:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.AssemblyLinearVelocity = Vector3.zero
-                p.AssemblyAngularVelocity = Vector3.zero
-            end
-        end
-
-        task.wait(0.25)
-        seat.Anchored = savedAnchor
-    else
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(destPos)
-    end
-
-    rideStatusLbl.Text = "Status: Mendarat ~25 studs sebelum target, lanjut jalan"
-end
-
-tpTargetBtn.MouseButton1Click:Connect(function()
-    task.spawn(function()
-        pcall(teleportToGuideTarget)
-    end)
 end)
 
 -- Tangkap Token order masuk langsung dari TaxiEvent.OnClientEvent (tanpa hook)
