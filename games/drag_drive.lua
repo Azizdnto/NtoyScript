@@ -2232,13 +2232,13 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Flowchart Dropoff: jalan sampai >= 80% jarak dropoff, lalu teleport ke 35 studs sebelum dropoff & masuk perlahan ke titik tujuan
+        -- Flowchart Dropoff: jalan sampai >= 20% jarak ditempuh (sisa <= 80% studs), lalu teleport ke 35 studs sebelum dropoff & masuk perlahan
         if phase == "dropoff" and not didDropoffPreTp and horizDist > 40 then
             local traveledPct = (dropoffStartDist > 0.1) and ((dropoffStartDist - horizDist) / dropoffStartDist) or 1
-            if traveledPct >= 0.80 then
+            if traveledPct >= 0.20 then
                 didDropoffPreTp = true
                 if rideStatusLbl then
-                    rideStatusLbl.Text = "Status: 80% tercapai! Teleport ke dekat Dropoff..."
+                    rideStatusLbl.Text = "Status: 20% tercapai! Teleport ke dekat Dropoff..."
                 end
                 bv.Velocity = Vector3.zero
                 local preDropoffPos = Vector3.new(
