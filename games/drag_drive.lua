@@ -2307,7 +2307,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
 
             seat.Anchored = true
-            local pauseEnd = os.clock() + 60
+            local pauseEnd = os.clock() + 10
             while state.running and state.autoRideGo and guideTarget.Parent and os.clock() < pauseEnd do
                 if rideStatusLbl then
                     local remainSec = math.max(1, math.ceil(pauseEnd - os.clock()))
