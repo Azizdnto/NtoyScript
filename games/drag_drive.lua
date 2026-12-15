@@ -2417,7 +2417,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
         local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
-        local aheadDist = math.clamp(moveSpeed * 0.22, 10, 18)
+        local aheadDist = math.clamp(moveSpeed * 0.22, 1, 1000)
         local needAheadCheck = (horizDist > aheadDist + 6)
         local aheadUp = (phase == "dropoff") and 18 or 6
         local aheadDown = (phase == "dropoff") and 40 or 30
