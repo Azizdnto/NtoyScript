@@ -34,6 +34,7 @@ local state = {
     spawnDelay = 2,
     autoRideGo = false,
     autoRideMove = false,
+    autoBridge = true,
     isAutoMoving = false,
     rideSpeed = 35,
     walkSpeed = 16,
@@ -724,6 +725,10 @@ createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis p
     end
 end)
 
+createToggle(farmPage, "Anti-Jurang & Lompat Celah Depan", "Berhenti di tepi kosong & teleport ke jalan di seberang jika sudah ada", true, function(v)
+    state.autoBridge = v
+end)
+
 createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gerakkan motor ke titik jemput/antar (jangan terlalu cepat)", false, function(v)
     state.autoRideMove = v
 end)
@@ -1227,6 +1232,140 @@ local function dismissRideGoPopups(app)
     end
 end
 
+local function isDriverSeat(seatObj)
+    local n = string.lower(seatObj.Name)
+    return n == "driveseat" or n:find("drive") ~= nil
+end
+
+local function isPassengerSeat(seatObj)
+    local n = string.lower(seatObj.Name)
+    return n == "seats" or n:find("passenger") ~= nil or n:find("penumpang") ~= nil
+        or n:find("back") ~= nil or n:find("rear") ~= nil or n:find("bonceng") ~= nil
+end
+
+local function buildGroundParams(vehicle, char)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local exclude = {}
+    if vehicle then table.insert(exclude, vehicle) end
+    if char then table.insert(exclude, char) end
+    local missions = workspace:FindFirstChild("ActiveMissions")
+    if missions then table.insert(exclude, missions) end
+    params.FilterDescendantsInstances = exclude
+    return params
+end
+
+local function tryBridgeAcrossGap(seat, vehicle, char, dirXZ, groundParams, underHit)
+    if not seat or not vehicle or not seat.Parent then return false end
+    local savedAnchor = seat.Anchored
+    seat.Anchored = true
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+
+    if rideStatusLbl then
+        rideStatusLbl.Text = "Status: Depan kosong! Berhenti & cari jalan di seberang..."
+    end
+
+    local bridgeHit = nil
+    local deadline = os.clock() + 2.0
+    while state.running and os.clock() < deadline do
+        if seat.Throttle < 0 then
+            break
+        end
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 120)
+        end)
+        for _, aheadDist in ipairs({ 25, 45, 70, 100, 135, 175, 220, 270 }) do
+            local testPos = seat.Position + dirXZ * aheadDist
+            local h = workspace:Raycast(testPos + Vector3.new(0, 25, 0), Vector3.new(0, -100, 0), groundParams)
+            if h and h.Position.Y >= seat.Position.Y - 30 and h.Position.Y <= seat.Position.Y + 25 then
+                local pastPos = testPos + dirXZ * 8
+                local hPast = workspace:Raycast(pastPos + Vector3.new(0, 25, 0), Vector3.new(0, -100, 0), groundParams)
+                if hPast then
+                    bridgeHit = hPast
+                    break
+                end
+            end
+        end
+        if bridgeHit then
+            break
+        end
+        task.wait(0.2)
+    end
+
+    local curPivot = vehicle:GetPivot()
+    local rot = curPivot - curPivot.Position
+    local pivotOffset = curPivot.Position - seat.Position
+
+    if bridgeHit then
+        local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 4.5, bridgeHit.Position.Z)
+        vehicle:PivotTo(CFrame.new(targetSeatPos + pivotOffset) * rot)
+        for _, p in ipairs(vehicle:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Melompat ke jalan di seberang"
+        end
+        task.wait(0.25)
+        seat.Anchored = savedAnchor
+        return true
+    else
+        -- Mundurkan sedikit ke tanah di bawah agar tidak jatuh jika user mau putar balik
+        if underHit then
+            local safeBack = seat.Position - dirXZ * 4
+            local targetSeatPos = Vector3.new(safeBack.X, underHit.Position.Y + 3.5, safeBack.Z)
+            vehicle:PivotTo(CFrame.new(targetSeatPos + pivotOffset) * rot)
+        end
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Seberang masih kosong, berhenti di tepi"
+        end
+        seat.Anchored = savedAnchor
+        return false
+    end
+end
+
+-- Anti-Jurang saat berkendara manual (mendeteksi celah kosong di depan saat melaju)
+task.spawn(function()
+    local bridging = false
+    while state.running do
+        if state.autoBridge and not state.isAutoMoving and not bridging then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local seat = hum and hum.SeatPart
+            if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
+                local vel = seat.AssemblyLinearVelocity
+                local flatVel = Vector3.new(vel.X, 0, vel.Z)
+                if flatVel.Magnitude > 6 and seat.Throttle >= 0 then
+                    local vehicle = seat:FindFirstAncestorOfClass("Model")
+                    while vehicle and vehicle.Parent and vehicle.Parent ~= workspace and vehicle.Parent:IsA("Model") do
+                        vehicle = vehicle.Parent
+                    end
+                    if vehicle then
+                        local dirXZ = flatVel.Unit
+                        local gp = buildGroundParams(vehicle, char)
+                        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 10, 0), Vector3.new(0, -60, 0), gp)
+                        local aheadHit = workspace:Raycast(seat.Position + dirXZ * 14 + Vector3.new(0, 12, 0), Vector3.new(0, -80, 0), gp)
+                        if underHit and not aheadHit then
+                            bridging = true
+                            pcall(tryBridgeAcrossGap, seat, vehicle, char, dirXZ, gp, underHit)
+                            task.wait(0.8)
+                            bridging = false
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.05)
+    end
+end)
+
 local function moveToTargetSmooth(targetPart)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1333,13 +1472,18 @@ local function moveToTargetSmooth(targetPart)
 
         if not chosenHit or not underHit then
             bv.Velocity = Vector3.zero
-            if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Tepi map! Arahkan motor ke jalan"
+            if state.autoBridge then
+                tryBridgeAcrossGap(seat, vehicle, char, dirXZ, groundParams, underHit)
+                task.wait(0.25)
+            else
+                if rideStatusLbl then
+                    rideStatusLbl.Text = "Status: Tepi map! Arahkan motor ke jalan"
+                end
+                pcall(function()
+                    LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
+                end)
+                task.wait(0.25)
             end
-            pcall(function()
-                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 60)
-            end)
-            task.wait(0.25)
         else
             if rideStatusLbl then
                 rideStatusLbl.Text = "Status: Bergerak (" .. math.floor(horizDist) .. " studs)"
@@ -1437,17 +1581,6 @@ if taxiEvent and taxiEvent:IsA("RemoteEvent") then
             end
         end
     end))
-end
-
-local function isDriverSeat(seatObj)
-    local n = string.lower(seatObj.Name)
-    return n == "driveseat" or n:find("drive") ~= nil
-end
-
-local function isPassengerSeat(seatObj)
-    local n = string.lower(seatObj.Name)
-    return n == "seats" or n:find("passenger") ~= nil or n:find("penumpang") ~= nil
-        or n:find("back") ~= nil or n:find("rear") ~= nil or n:find("bonceng") ~= nil
 end
 
 local function findNearestVehicleSeat(maxDist)
