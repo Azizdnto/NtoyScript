@@ -2282,7 +2282,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
         -- Dropoff: saat jarak <= 20 studs, berhenti dulu 20 detik lalu lanjut jalan ke titik dropoff
-        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 20 and horizDist > stopDist then
+        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 40 and horizDist > stopDist then
             dropoffTrack.pauseDone = true
             bv.Velocity = Vector3.zero
             zeroModelPhysics(vehicle, char)
