@@ -2128,7 +2128,7 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
     return false
 end
 
-local TELEPORT_PROGRESS = 0.70
+local TELEPORT_PROGRESS = 0.50
 
 local function findSafeRouteGroundForDropoff(originPos, targetPos, groundParams, maxScanDist)
     local flatDiff = Vector3.new(targetPos.X - originPos.X, 0, targetPos.Z - originPos.Z)
