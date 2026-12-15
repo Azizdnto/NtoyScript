@@ -38,8 +38,8 @@ local state = {
     autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 80,
-    dropoffTpPercent = 20,
-    dropoffPreDist = 1000,
+    dropoffTpPercent = 80,
+    dropoffPreDist = 35,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -1069,8 +1069,8 @@ local DEFAULT_CONFIG = {
     autoRideGo = false,
     autoBridge = false,
     rideSpeed = 80,
-    dropoffTpPercent = 20,
-    dropoffPreDist = 1000,
+    dropoffTpPercent = 80,
+    dropoffPreDist = 35,
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
@@ -2583,11 +2583,11 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
     end
 
     local holdBv = nil
-    local savedAnchor = seat and seat.Anchored or false
+    protectHumanoidRide(char and char:FindFirstChildOfClass("Humanoid"), true)
     if seat and seat.Parent then
         seat.Throttle = 0
         seat.Steer = 0
-        seat.Anchored = true
+        anchorVehicleAndChar(vehicle, char, true)
         zeroModelPhysics(vehicle, char)
         holdBv = Instance.new("BodyVelocity")
         holdBv.MaxForce = Vector3.new(1e9, 0, 1e9)
@@ -2610,7 +2610,7 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         if seat then
             seat.Throttle = 0
             seat.Steer = 0
-            seat.Anchored = true
+            anchorVehicleAndChar(vehicle, char, true)
         end
         local pass = getPassengerModel()
         if pass then
@@ -2632,9 +2632,8 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         task.wait(0.12)
     end
 
-    if seat and seat.Parent then
-        seat.Anchored = false
-    end
+    anchorVehicleAndChar(vehicle, char, false)
+    protectHumanoidRide(char and char:FindFirstChildOfClass("Humanoid"), false)
     if holdBv then
         holdBv:Destroy()
     end
