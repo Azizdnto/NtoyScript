@@ -2129,7 +2129,7 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
 end
 
 local TELEPORT_PROGRESS = 0.2
-local REMAINING_DISTANCE = 1400
+local REMAINING_DISTANCE = 2000
 
 local dropoffTrack = {
     key = nil,
@@ -2282,7 +2282,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
         -- Dropoff: saat jarak <= 40 studs, rem halus & berhenti dulu 20 detik tanpa mati lalu lanjut jalan ke titik dropoff
-        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 1400
+        if phase == "dropoff" and not dropoffTrack.pauseDone and horizDist <= 2000
          and horizDist > stopDist then
             dropoffTrack.pauseDone = true
             pcall(function()
