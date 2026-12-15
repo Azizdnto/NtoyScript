@@ -2239,7 +2239,13 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local reason = "arrived"
     local lastStreamAt = 0
     local lastLogAt = os.clock()
-    local savedSeatAnchor = seat.Anchored
+    local savedSeatAnchor = false
+    seat.Anchored = false
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") and p.Anchored then
+            p.Anchored = false
+        end
+    end
 
     -- Flowchart Pickup: langsung teleport ke 40 studs sebelum titik pickup, lalu jalan pelan ke penumpang
     if phase == "pickup" and startHoriz > 45 then
@@ -2273,6 +2279,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         activeDropoffDidTp = false
     end
     local lastDropoffTpTry = 0
+    local lastMoveCheckDist = startHoriz
+    local lastMoveCheckAt = os.clock()
 
     while state.running and state.autoRideGo and guideTarget.Parent do
         local curSeat = hum and hum.SeatPart
@@ -2424,7 +2432,25 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 end
             end
         else
-            seat.Anchored = savedSeatAnchor
+            seat.Anchored = false
+            if math.abs(lastMoveCheckDist - horizDist) >= 2 then
+                lastMoveCheckDist = horizDist
+                lastMoveCheckAt = os.clock()
+            elseif os.clock() - lastMoveCheckAt >= 1.2 then
+                lastMoveCheckAt = os.clock()
+                for _, p in ipairs(vehicle:GetDescendants()) do
+                    if p:IsA("BasePart") and p.Anchored then
+                        p.Anchored = false
+                    end
+                end
+                if char then
+                    for _, p in ipairs(char:GetDescendants()) do
+                        if p:IsA("BasePart") and p.Anchored then
+                            p.Anchored = false
+                        end
+                    end
+                end
+            end
             local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
             local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
             local desiredY = groundY + seatClearance
