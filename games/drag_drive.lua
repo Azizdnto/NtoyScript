@@ -2223,6 +2223,23 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             dropoffTrack.teleportDone = false
         end
         dropoffStartDist = dropoffTrack.totalDistance
+
+        -- Dropoff: langsung teleport mulus seperti Pickup ke 1000 studs sebelum titik dropoff
+        if not dropoffTrack.teleportDone and startHoriz > REMAINING_DISTANCE then
+            dropoffTrack.teleportDone = true
+            local dirToDropoff = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Unit
+            local preDropoffPos = Vector3.new(
+                initialTargetPos.X - dirToDropoff.X * REMAINING_DISTANCE,
+                initialTargetPos.Y,
+                initialTargetPos.Z - dirToDropoff.Z * REMAINING_DISTANCE
+            )
+            if rideStatusLbl then
+                rideStatusLbl.Text = string.format("Status: Teleport ke %d studs sebelum Dropoff...", REMAINING_DISTANCE)
+            end
+            teleportVehicleSafeToXZ(seat, vehicle, char, preDropoffPos, initialTargetPos, groundParams, seatClearance)
+            task.wait(0.25)
+            seat.Anchored = savedSeatAnchor
+        end
     else
         dropoffTrack.key = nil
         dropoffTrack.startPos = nil
@@ -2230,7 +2247,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         dropoffTrack.teleportDone = false
     end
 
-    local lastProgressDist = startHoriz
+    local lastProgressDist = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
     local lastProgressAt = os.clock()
     local glideActive = false
 
@@ -2260,29 +2277,6 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         end
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
-
-        -- Dropoff: langsung teleport 1x ke sisa 1000 studs sebelum dropoff jika jarak > 1000 studs
-        if phase == "dropoff" and not dropoffTrack.teleportDone and horizDist > REMAINING_DISTANCE then
-            dropoffTrack.teleportDone = true
-            if rideStatusLbl then
-                rideStatusLbl.Text = string.format("Status: Teleport ke %d studs sebelum Dropoff...", REMAINING_DISTANCE)
-            end
-            bv.Velocity = Vector3.zero
-            local startRef = dropoffTrack.startPos or seat.Position
-            local arahVec = Vector3.new(targetPos.X - startRef.X, 0, targetPos.Z - startRef.Z)
-            local arah = (arahVec.Magnitude > 0.1) and arahVec.Unit or dirXZ
-            local posisiTeleport = Vector3.new(
-                targetPos.X - arah.X * REMAINING_DISTANCE,
-                targetPos.Y,
-                targetPos.Z - arah.Z * REMAINING_DISTANCE
-            )
-            teleportVehicleSafeToXZ(seat, vehicle, char, posisiTeleport, targetPos, groundParams, seatClearance)
-            task.wait(0.2)
-            seat.Anchored = savedSeatAnchor
-            horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
-            horizDist = horizDiff.Magnitude
-            dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
-        end
 
         bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
