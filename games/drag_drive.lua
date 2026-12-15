@@ -2465,12 +2465,11 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(seat.Position + dirXZ * 20, seat.Position.Y, groundParams, 18, 40)
             if not underHit or (horizDist > 20 and not aheadGround) then
-                -- Bawah/depan berlubang: cari alas seberang (mulai lewat titik cek 20 studs jika bawah masih ada alas)
+                -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
                 local landHit = nil
-                local scanStart = underHit and 24 or 10
                 local maxScan = math.min(horizDist, 4000)
-                if maxScan >= scanStart then
-                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, scanStart, maxScan, 10, 45, 180, true)
+                if maxScan >= 10 then
+                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
                 end
                 if landHit then
                     -- Geser agak ke dalam (+12 atau +6 studs) supaya tidak mendarat tepat di pinggir lubang
@@ -2479,14 +2478,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     if innerHit then
                         landHit = innerHit
                     end
-                    -- Pindahkan mulus tanpa reset kecepatan (zeroModelPhysics) dan tanpa anchor agar tidak memicu crash/fall damage
-                    local curPivot = vehicle:GetPivot()
-                    local seatToPivotLocal = seat.CFrame:ToObjectSpace(curPivot)
-                    local lookCF = CFrame.lookAt(Vector3.zero, dirXZ)
-                    local _, yaw, _ = lookCF:ToEulerAnglesYXZ()
-                    local tpY = landHit.Position.Y + seatClearance + 0.35
-                    local newSeatCF = CFrame.new(Vector3.new(landHit.Position.X, tpY, landHit.Position.Z)) * CFrame.Angles(0, yaw, 0)
-                    vehicle:PivotTo(newSeatCF * seatToPivotLocal)
+                    local tpY = landHit.Position.Y + seatClearance + 0.25
+                    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(landHit.Position.X, tpY, landHit.Position.Z), dirXZ)
                     bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
                 else
                     bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
