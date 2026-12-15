@@ -2465,11 +2465,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(seat.Position + dirXZ * 20, seat.Position.Y, groundParams, 18, 40)
             if not underHit or (horizDist > 20 and not aheadGround) then
-                -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
+                -- Bawah/depan berlubang: cari alas seberang (mulai lewat titik cek 20 studs jika bawah masih ada alas)
                 local landHit = nil
+                local scanStart = underHit and 24 or 10
                 local maxScan = math.min(horizDist, 4000)
-                if maxScan >= 10 then
-                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
+                if maxScan >= scanStart then
+                    landHit = findForwardGround(seat.Position, dirXZ, groundParams, scanStart, maxScan, 10, 45, 180, true)
                 end
                 if landHit then
                     -- Geser agak ke dalam (+12 atau +6 studs) supaya tidak mendarat tepat di pinggir lubang
@@ -2478,9 +2479,23 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     if innerHit then
                         landHit = innerHit
                     end
-                    local tpY = landHit.Position.Y + seatClearance + 0.25
+                    -- Netralkan momentum sebelum & sesudah mendarat agar tidak kena fall/crash damage
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                        hum.PlatformStand = false
+                    end)
+                    bv.Velocity = Vector3.zero
+                    seat.Anchored = true
+                    zeroModelPhysics(vehicle, char)
+                    local tpY = landHit.Position.Y + seatClearance + 0.55
                     teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(landHit.Position.X, tpY, landHit.Position.Z), dirXZ)
-                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
+                    zeroModelPhysics(vehicle, char)
+                    RunService.Heartbeat:Wait()
+                    seat.Anchored = false
+                    zeroModelPhysics(vehicle, char)
+                    local safeSpd = math.min(moveSpeed, 25)
+                    bv.Velocity = Vector3.new(dirXZ.X * safeSpd, 0, dirXZ.Z * safeSpd)
                 else
                     bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, 0, dirXZ.Z * moveSpeed)
                 end
