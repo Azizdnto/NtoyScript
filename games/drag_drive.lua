@@ -2300,12 +2300,49 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local lastProgressDist = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
     local lastProgressAt = os.clock()
     local glideActive = false
+    if phase == "dropoff" then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            hum.PlatformStand = false
+        end)
+    end
 
     while state.running and state.autoRideGo and guideTarget.Parent do
-        local curSeat = hum and hum.SeatPart
-        if not curSeat or curSeat ~= seat or not hum or hum.Health <= 0 then
+        if not hum or hum.Health <= 0 or not seat or not seat.Parent then
             reason = "unseated"
             break
+        end
+        if hum.SeatPart ~= seat then
+            bv.Velocity = Vector3.zero
+            zeroModelPhysics(vehicle, char)
+            seat.Anchored = true
+            local recovered = false
+            local recoverEnd = os.clock() + 0.8
+            while state.running and state.autoRideGo and guideTarget.Parent and hum.Health > 0 and seat.Parent and os.clock() < recoverEnd do
+                if hum.SeatPart == seat then
+                    recovered = true
+                    break
+                end
+                if hum.SeatPart and hum.SeatPart ~= seat then
+                    hum.Sit = false
+                    task.wait(0.05)
+                end
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
+                end
+                pcall(function() seat:Sit(hum) end)
+                task.wait(0.08)
+            end
+            seat.Anchored = savedSeatAnchor
+            if not recovered and hum.SeatPart ~= seat then
+                reason = "unseated"
+                break
+            end
+            lastProgressAt = os.clock()
         end
 
         setModelNoclip(vehicle, true)
@@ -2597,6 +2634,12 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
     bv:Destroy()
     bg:Destroy()
+    if phase == "dropoff" and hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        end)
+    end
     zeroModelPhysics(vehicle, char)
     if reason == "arrived" and phase == "dropoff" then
         dropoffTrack.key = nil
