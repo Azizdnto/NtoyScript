@@ -940,7 +940,7 @@ baristaStatsLbl = makeLabel(baristaActionCard, {
 -- Courier Dropdown Group (di dalam Farm)
 local courierGroup = createDropdownGroup(farmPage, "Courier (Paket)", "Auto pilih team Courier, ambil paket & antar ke tujuan", false)
 local courierStatusLbl
-controls.autoCourier = createToggle(courierGroup.Body, "Auto Courier (Otomatis)", "Pilih team Courier, naik kendaraan, ambil paket & antar ke tujuan", false, function(v)
+controls.autoCourier = createToggle(courierGroup.Body, "Auto Courier (Tanpa Kendaraan)", "Pilih team Courier, teleport ke Take Packages & antar paket ke tujuan", false, function(v)
     state.autoCourier = v
     if courierStatusLbl then
         courierStatusLbl.Text = v and "Status: Memulai Auto Courier..." or "Status: Auto Courier berhenti"
@@ -3796,7 +3796,10 @@ local function findCourierTargetPos(originPos)
     for _, inst in ipairs(workspace:GetDescendants()) do
         if inst:IsA("ProximityPrompt") and inst.Enabled then
             local full = string.lower(inst:GetFullName())
-            if full:find("courier", 1, true) or full:find("parcel", 1, true) or full:find("delivery", 1, true) or full:find("paket", 1, true) then
+            local act = string.lower(inst.ActionText or "")
+            local objTxt = string.lower(inst.ObjectText or "")
+            if full:find("courier", 1, true) or full:find("parcel", 1, true) or full:find("delivery", 1, true) or full:find("paket", 1, true)
+                or act:find("take package", 1, true) or act:find("package", 1, true) or objTxt:find("start job", 1, true) then
                 local p = inst.Parent
                 local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
                 if pos then
@@ -3806,6 +3809,31 @@ local function findCourierTargetPos(originPos)
         end
     end
     return nil, nil, "idle"
+end
+
+local function findNearbyCourierPrompt(originPos, maxDist)
+    local bestPrompt, bestD = nil, maxDist or 22
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ProximityPrompt") and inst.Enabled then
+            local p = inst.Parent
+            local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
+            if pos then
+                local d = (pos - originPos).Magnitude
+                if d <= bestD then
+                    local full = string.lower(inst:GetFullName())
+                    local act = string.lower(inst.ActionText or "")
+                    local objTxt = string.lower(inst.ObjectText or "")
+                    if full:find("courier", 1, true) or full:find("delivery", 1, true) or full:find("job_point", 1, true)
+                        or act:find("take", 1, true) or act:find("package", 1, true) or act:find("deliver", 1, true)
+                        or objTxt:find("start job", 1, true) or objTxt:find("courier", 1, true) then
+                        bestD = d
+                        bestPrompt = inst
+                    end
+                end
+            end
+        end
+    end
+    return bestPrompt
 end
 
 local function driveCourierToTarget(targetPos, targetObj, mode)
@@ -4053,6 +4081,49 @@ local function driveCourierToTarget(targetPos, targetObj, mode)
     return reason
 end
 
+local function teleportFootSafeToXZ(char, hum, root, destPos, facePos, groundParams)
+    if not char or not hum or not root or not root.Parent then return false end
+    if hum.SeatPart then
+        hum.Sit = false
+        task.wait(0.15)
+    end
+    root.Anchored = true
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+
+    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or Vector3.new(0, 0, -1)
+    local flatLook = (lookDir.Magnitude > 0.05) and lookDir.Unit or Vector3.new(0, 0, -1)
+
+    for _ = 1, 3 do
+        local streamDone = false
+        task.spawn(function()
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(destPos)
+            end)
+            streamDone = true
+        end)
+        local streamDeadline = os.clock() + 0.5
+        while state.running and not streamDone and os.clock() < streamDeadline do
+            task.wait(0.05)
+        end
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
+        if hit then
+            local landY = hit.Position.Y + 3.2
+            root.CFrame = CFrame.lookAt(Vector3.new(destPos.X, landY, destPos.Z), Vector3.new(destPos.X, landY, destPos.Z) + flatLook)
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.Anchored = false
+            return true
+        end
+        task.wait(0.15)
+    end
+
+    local fallbackY = destPos.Y + 3.5
+    root.CFrame = CFrame.lookAt(Vector3.new(destPos.X, fallbackY, destPos.Z), Vector3.new(destPos.X, fallbackY, destPos.Z) + flatLook)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.Anchored = false
+    return false
+end
+
 task.spawn(function()
     local lastCourierJobAt = 0
     local lastCourierChar = LocalPlayer.Character
@@ -4086,26 +4157,57 @@ task.spawn(function()
                     return
                 end
 
-                local seat, vehicle = ensureSeatedDriverSeat(function() return state.autoCourier end)
-                local targetPos, targetObj, mode = findCourierTargetPos(seat and seat.Position or nil)
-                if targetPos and seat and vehicle then
-                    local res = driveCourierToTarget(targetPos, targetObj, mode)
-                    if res == "arrived" then
-                        if targetObj and targetObj.Parent then
-                            local prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
-                                pcall(fireproximityprompt, prompt)
-                            elseif targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
-                                local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                                if root then
-                                    pcall(firetouchinterest, root, targetObj, 0)
-                                    task.wait(0.05)
-                                    pcall(firetouchinterest, root, targetObj, 1)
-                                end
-                            end
+                if curHum.SeatPart then
+                    curHum.Sit = false
+                    task.wait(0.15)
+                end
+
+                local targetPos, targetObj, mode = findCourierTargetPos(curRoot.Position)
+                if targetPos then
+                    if mode == "deliver" then
+                        local boxTool, isEquipped = getCourierBoxTool()
+                        if boxTool and not isEquipped then
+                            pcall(function() curHum:EquipTool(boxTool) end)
                         end
-                        task.wait(0.5)
                     end
+
+                    local groundParams = buildGroundParams(nil, curChar)
+                    local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
+                    if dist > 6 then
+                        if courierStatusLbl then
+                            courierStatusLbl.Text = (mode == "pickup_box")
+                                and string.format("Status: Teleport ke Take Packages (%d studs)...", math.floor(dist))
+                                or string.format("Status: Teleport antar paket (%d studs)...", math.floor(dist))
+                        end
+                        if dist > 16 then
+                            local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
+                            local prePos = Vector3.new(targetPos.X - dirToTarget.X * 6, targetPos.Y, targetPos.Z - dirToTarget.Z * 6)
+                            teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
+                            task.wait(0.15)
+                        end
+                        teleportFootSafeToXZ(curChar, curHum, curRoot, targetPos, targetPos, groundParams)
+                        task.wait(0.15)
+                    end
+
+                    local prompt = nil
+                    if targetObj and targetObj.Parent then
+                        prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                    end
+                    if (not prompt or not prompt.Enabled) then
+                        prompt = findNearbyCourierPrompt(curRoot.Position, 24)
+                    end
+
+                    if prompt and prompt.Enabled then
+                        if courierStatusLbl then
+                            courierStatusLbl.Text = string.format("Status: Menekan [%s] %s...", tostring(prompt.KeyboardKeyCode.Name), tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
+                        end
+                        triggerBaristaPrompt(prompt)
+                    elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
+                        pcall(firetouchinterest, curRoot, targetObj, 0)
+                        task.wait(0.05)
+                        pcall(firetouchinterest, curRoot, targetObj, 1)
+                    end
+                    task.wait(0.35)
                 elseif courierStatusLbl then
                     courierStatusLbl.Text = "Status: Standby Courier, menunggu titik paket..."
                 end
