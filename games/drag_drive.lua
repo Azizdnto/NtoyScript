@@ -1617,6 +1617,14 @@ local function moveToTargetSmooth(targetPart)
         setModelNoclip(getPassenger(), true)
     end)
 
+    local function getTargetPos()
+        local att = targetPart:FindFirstChild("RideGO_TargetAtt")
+        if att and att:IsA("Attachment") then
+            return att.WorldPosition
+        end
+        return targetPart.Position
+    end
+
     local lastStreamAt = 0
     while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
@@ -1632,7 +1640,7 @@ local function moveToTargetSmooth(targetPart)
         setModelNoclip(getPassenger(), true)
         RunService.Heartbeat:Wait()
 
-        local targetPos = targetPart.Position
+        local targetPos = getTargetPos()
         local horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
         local horizDist = horizDiff.Magnitude
         if horizDist <= 8 then
@@ -1740,13 +1748,13 @@ local function moveToTargetSmooth(targetPart)
 
     -- Tunggu sebentar di titik jemput/antar agar penumpang sempat naik/turun
     if state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent then
-        local arrivedPos = targetPart.Position
+        local arrivedPos = getTargetPos()
         if rideStatusLbl then
             rideStatusLbl.Text = "Status: Tiba, menunggu penumpang..."
         end
         local waitEnd = os.clock() + 2.2
         while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent and os.clock() < waitEnd do
-            if (targetPart.Position - arrivedPos).Magnitude > 20 then
+            if (getTargetPos() - arrivedPos).Magnitude > 20 then
                 break
             end
             task.wait(0.15)
