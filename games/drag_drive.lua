@@ -2424,18 +2424,48 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         end
 
         if phase == "dropoff" then
-            seat.Anchored = false
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 18, 40)
-            local vy = 0
-            if underHit or aheadGround then
+            if not underHit and not aheadGround then
+                bv.Velocity = Vector3.zero
+                zeroModelPhysics(vehicle, char)
+                seat.Anchored = true
+                requestForwardStream(seat.Position, dirXZ)
+
+                local bridgeHit = nil
+                local maxScan = math.min(horizDist, 450)
+                if maxScan >= 6 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, maxScan, 10, 45, 180, true)
+                end
+                if not bridgeHit and horizDist > 450 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 900), 16, 45, 180, true)
+                end
+                if not bridgeHit and horizDist <= 16 then
+                    bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
+                end
+
+                if bridgeHit then
+                    local tpY = bridgeHit.Position.Y + seatClearance + 0.25
+                    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
+                    seat.Anchored = false
+                    if rideStatusLbl then
+                        rideStatusLbl.Text = "Status: 7. Dropoff hindari jurang (" .. math.floor(horizDist) .. " studs)"
+                    end
+                else
+                    if rideStatusLbl then
+                        rideStatusLbl.Text = "Status: 7. Bawah kosong! Mencari alas depan..."
+                    end
+                    task.wait(0.15)
+                end
+            else
+                seat.Anchored = false
                 local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
                     or (underHit and underHit.Position.Y)
                     or aheadGround.Position.Y
                 local desiredY = groundY + seatClearance
-                vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                local vy = math.clamp((desiredY - seat.Position.Y) * 6, -22, 22)
+                bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
             end
-            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
         else
             -- Step 7: Deteksi bawah kosong atau depan kosong -> teleport langsung ke alas berikutnya (jangan terbang di atas void)
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
