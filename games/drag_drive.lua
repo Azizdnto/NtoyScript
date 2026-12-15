@@ -1776,13 +1776,13 @@ local function teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, look
     local newSeatCF = CFrame.new(targetSeatPos) * CFrame.Angles(0, yaw, 0)
     vehicle:PivotTo(newSeatCF * seatToPivotLocal)
 
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
-    if root then
-        root.CFrame = seat.CFrame
+    if root and (not hum or hum.SeatPart ~= seat) then
+        root.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
     end
     zeroModelPhysics(vehicle, char)
 
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and hum.SeatPart ~= seat then
         pcall(function()
             seat:Sit(hum)
@@ -2433,14 +2433,14 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                 requestForwardStream(seat.Position, dirXZ)
 
                 local bridgeHit = nil
-                local firstCap = math.min(horizDist, 450)
-                if firstCap >= 6 then
-                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, firstCap, 10, 45, 180, true)
+                local maxScan = math.min(horizDist, 280)
+                if maxScan >= 6 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, maxScan, 8, 35, 150, true)
                 end
-                if not bridgeHit and horizDist > 450 then
-                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 460, horizDist, 24, 45, 180, true)
+                if not bridgeHit and horizDist > 280 then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
                 end
-                if not bridgeHit then
+                if not bridgeHit and horizDist <= 16 then
                     bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
                 end
 
@@ -2448,12 +2448,9 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                     teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
                     seat.Anchored = false
-                    if rideStatusLbl then
-                        rideStatusLbl.Text = "Status: 7. Dropoff hindari jurang (" .. math.floor(horizDist) .. " studs)"
-                    end
                 else
                     if rideStatusLbl then
-                        rideStatusLbl.Text = "Status: 7. Bawah kosong! Mencari alas depan..."
+                        rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
                     end
                     task.wait(0.15)
                 end
