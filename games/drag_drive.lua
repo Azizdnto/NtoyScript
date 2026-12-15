@@ -34,6 +34,8 @@ local state = {
     autoSpawn = false,
     spawnDelay = 2,
     autoRideGo = false,
+    autoRideMove = false,
+    autoBridge = false,
     isAutoMoving = false,
     rideSpeed = 80,
     walkSpeed = 16,
@@ -726,11 +728,19 @@ end)
 
 -- Farm (RideGO) Page Controls
 local rideStatusLbl
-controls.autoRideGo = createToggle(farmPage, "Auto RideGO (Full Otomatis)", "Pilih job, naik motor, Go Online, Accept, jalan & Done otomatis", false, function(v)
+controls.autoRideGo = createToggle(farmPage, "Auto RideGO (Job / Online / Accept / Done)", "Otomatis pilih job, Go Online, terima order & klik Done", false, function(v)
     state.autoRideGo = v
     if rideStatusLbl then
-        rideStatusLbl.Text = v and "Status: Memulai Auto RideGO Full Otomatis..." or "Status: Auto RideGO berhenti"
+        rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
     end
+end)
+
+controls.autoBridge = createToggle(farmPage, "Anti-Jurang & Teleport Alas Depan", "Otomatis teleport ke alas depan saat jalan/melihat tanpa alas atau terbang", false, function(v)
+    state.autoBridge = v
+end)
+
+controls.autoRideMove = createToggle(farmPage, "Auto Move ke Target (Wajib Naik Motor)", "Opsional: gerakkan motor ke titik jemput/antar (jangan terlalu cepat)", false, function(v)
+    state.autoRideMove = v
 end)
 
 controls.rideSpeed = createSlider(farmPage, "Auto Move Speed (Studs/s)", 15, 200, state.rideSpeed, function(v)
@@ -963,7 +973,7 @@ end
 local CONFIG_FILE = "NtoyScript_DDS_Config.json"
 local CONFIG_KEYS = {
     "motorName", "spawnDelay", "autoSpawn",
-    "autoRideGo", "rideSpeed",
+    "autoRideGo", "autoBridge", "autoRideMove", "rideSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
     "antiAfk", "autoRejoin", "privateServerCode",
 }
@@ -973,6 +983,8 @@ local DEFAULT_CONFIG = {
     spawnDelay = 2,
     autoSpawn = false,
     autoRideGo = false,
+    autoBridge = false,
+    autoRideMove = false,
     rideSpeed = 80,
     walkSpeed = 16,
     jumpPower = 50,
@@ -1411,6 +1423,9 @@ end
 local function buildGroundParams(vehicle, char)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
+    pcall(function()
+        params.RespectCanCollide = true
+    end)
     local exclude = {}
     if vehicle then table.insert(exclude, vehicle) end
     if char then table.insert(exclude, char) end
@@ -1419,6 +1434,290 @@ local function buildGroundParams(vehicle, char)
     params.FilterDescendantsInstances = exclude
     return params
 end
+
+local function getFlatLookDir(fallbackCFrame)
+    local cam = workspace.CurrentCamera or Camera
+    if cam then
+        local look = cam.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude > 0.05 then
+            return flat.Unit
+        end
+    end
+    if fallbackCFrame then
+        local look = fallbackCFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude > 0.05 then
+            return flat.Unit
+        end
+    end
+    return Vector3.new(0, 0, -1)
+end
+
+-- Raycast bertingkat dari bawah ke atas agar tidak tertipu atap/jembatan di atas kepala
+local function findGroundAt(pos, refY, groundParams, maxUp, maxDown)
+    local upCap = maxUp or 4
+    local heights = { math.min(4, upCap) }
+    if upCap > 10 then
+        table.insert(heights, 14)
+    end
+    if upCap > 20 then
+        table.insert(heights, upCap)
+    end
+    local totalDown = maxDown or 30
+    for _, up in ipairs(heights) do
+        local origin = Vector3.new(pos.X, refY + up, pos.Z)
+        local h = workspace:Raycast(origin, Vector3.new(0, -(up + totalDown), 0), groundParams)
+        if h and h.Normal.Y >= 0.5 and h.Instance and (h.Instance:IsA("Terrain") or h.Instance.CanCollide) then
+            return h
+        end
+    end
+    return nil
+end
+
+local function resolveForwardDir(hum, seat, root)
+    if seat and seat:IsA("VehicleSeat") then
+        local vel = seat.AssemblyLinearVelocity
+        local flatVel = Vector3.new(vel.X, 0, vel.Z)
+        if not state.fly and flatVel.Magnitude > 4 and seat.Throttle > 0 then
+            return flatVel.Unit, true
+        end
+        return getFlatLookDir(seat.CFrame), false
+    elseif hum and root then
+        local moveFlat = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+        if moveFlat.Magnitude > 0.1 then
+            return moveFlat.Unit, true
+        end
+        return getFlatLookDir(root.CFrame), false
+    end
+    return getFlatLookDir(nil), false
+end
+
+local function requestForwardStream(originPos, dirXZ)
+    pcall(function()
+        LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 90)
+        LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 200)
+    end)
+end
+
+local function findForwardGround(originPos, dirXZ, groundParams, minDist, maxDist, stepDist, maxUp, maxDown)
+    local flatDir = Vector3.new(dirXZ.X, 0, dirXZ.Z)
+    if flatDir.Magnitude < 0.05 then
+        flatDir = getFlatLookDir(nil)
+    else
+        flatDir = flatDir.Unit
+    end
+
+    local dMin = minDist or 8
+    local dMax = maxDist or 272
+    local step = stepDist or 8
+    local up = maxUp or 30
+    local down = maxDown or 140
+
+    for d = dMin, dMax, step do
+        local testPos = originPos + flatDir * d
+        local h = findGroundAt(testPos, originPos.Y, groundParams, up, down)
+        if h then
+            return h
+        end
+    end
+
+    -- Jika lurus tepat tidak kena, coba sudut kecil ke kiri/kanan (-15, +15, -30, +30)
+    for _, deg in ipairs({ -15, 15, -30, 30 }) do
+        local angledDir = (CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(flatDir)).Unit
+        for d = dMin, dMax, step do
+            local testPos = originPos + angledDir * d
+            local h = findGroundAt(testPos, originPos.Y, groundParams, up, down)
+            if h then
+                return h
+            end
+        end
+    end
+
+    return nil
+end
+
+local function teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos)
+    local curPivot = vehicle:GetPivot()
+    local seatToPivotLocal = seat.CFrame:ToObjectSpace(curPivot)
+    local _, yaw, _ = seat.CFrame:ToEulerAnglesYXZ()
+    local newSeatCF = CFrame.new(targetSeatPos) * CFrame.Angles(0, yaw, 0)
+    vehicle:PivotTo(newSeatCF * seatToPivotLocal)
+
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        char.HumanoidRootPart.CFrame = seat.CFrame
+        char.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+        char.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+    end
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.SeatPart ~= seat then
+        pcall(function()
+            seat:Sit(hum)
+        end)
+    end
+end
+
+local function tryBridgeAcrossGap(hum, seat, vehicle, char, dirXZ, groundParams, underHit)
+    if not seat or not vehicle or not seat.Parent then return false end
+    local savedAnchor = seat.Anchored
+    seat.Anchored = true
+    for _, p in ipairs(vehicle:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+
+    if rideStatusLbl then
+        rideStatusLbl.Text = underHit
+            and "Status: Depan kosong! Mencari alas di seberang..."
+            or "Status: Tidak ada alas/terbang! Mencari alas di depan..."
+    end
+
+    local bridgeHit = nil
+    local deadline = os.clock() + (underHit and 1.5 or 0.6)
+    while state.running and os.clock() < deadline do
+        if underHit and seat.Throttle < 0 then
+            break
+        end
+        local scanDir = underHit and dirXZ or resolveForwardDir(hum, seat, nil)
+        requestForwardStream(seat.Position, scanDir)
+        bridgeHit = findForwardGround(seat.Position, scanDir, groundParams, 8, 280, 8, 32, 150)
+        if bridgeHit then
+            break
+        end
+        task.wait(0.15)
+    end
+
+    if bridgeHit then
+        local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 4.0, bridgeHit.Position.Z)
+        teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos)
+        if rideStatusLbl then
+            local dist = math.floor((bridgeHit.Position - seat.Position).Magnitude)
+            rideStatusLbl.Text = "Status: Teleport ke alas depan (" .. dist .. " studs)"
+        end
+        task.wait(0.2)
+        seat.Anchored = savedAnchor
+        return true
+    else
+        -- Mundurkan sedikit ke tanah di bawah jika tadi masih ada alas
+        if underHit then
+            local safeBack = seat.Position - dirXZ * 4
+            local targetSeatPos = Vector3.new(safeBack.X, underHit.Position.Y + 3.5, safeBack.Z)
+            teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos)
+        end
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Alas depan belum ditemukan, arahkan kamera/motor"
+        end
+        seat.Anchored = savedAnchor
+        return false
+    end
+end
+
+local function tryTeleportFootToAheadGround(char, hum, root, dirXZ, groundParams, showSearchingStatus)
+    if not char or not root or not root.Parent then return false end
+    if showSearchingStatus and rideStatusLbl then
+        rideStatusLbl.Text = "Status: Tidak ada alas/terbang! Mencari alas depan..."
+    end
+
+    local bridgeHit = nil
+    local deadline = os.clock() + (showSearchingStatus and 0.45 or 0.1)
+    while state.running and os.clock() < deadline do
+        local scanDir = showSearchingStatus and resolveForwardDir(hum, nil, root) or dirXZ
+        requestForwardStream(root.Position, scanDir)
+        bridgeHit = findForwardGround(root.Position, scanDir, groundParams, 8, 272, 8, 30, 150)
+        if bridgeHit then
+            break
+        end
+        task.wait(0.12)
+    end
+
+    if bridgeHit then
+        local dist = math.floor((bridgeHit.Position - root.Position).Magnitude)
+        local targetPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
+        local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, yaw, 0)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        if hum then
+            hum.PlatformStand = false
+        end
+        if rideStatusLbl then
+            rideStatusLbl.Text = "Status: Teleport ke alas depan (" .. dist .. " studs)"
+        end
+        return true
+    end
+    return false
+end
+
+-- Anti-Jurang & Anti-Terbang (mendukung jalan kaki, melihat kamera, maupun naik motor)
+task.spawn(function()
+    local bridging = false
+    while state.running do
+        if state.autoBridge and not state.isAutoMoving and not bridging then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local seat = hum and hum.SeatPart
+
+            if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
+                local vehicle = seat:FindFirstAncestorOfClass("Model")
+                while vehicle and vehicle.Parent and vehicle.Parent ~= workspace and vehicle.Parent:IsA("Model") do
+                    vehicle = vehicle.Parent
+                end
+                if vehicle then
+                    local dirXZ, isMoving = resolveForwardDir(hum, seat, nil)
+                    local gp = buildGroundParams(vehicle, char)
+                    local underHit = findGroundAt(seat.Position, seat.Position.Y, gp, 4, 22)
+
+                    if not underHit then
+                        bridging = true
+                        local okCall, didTp = pcall(tryBridgeAcrossGap, hum, seat, vehicle, char, dirXZ, gp, nil)
+                        task.wait((okCall and didTp) and 0.6 or 0.25)
+                        bridging = false
+                    elseif isMoving then
+                        local aheadHit = findGroundAt(seat.Position + dirXZ * 14, seat.Position.Y, gp, 6, 30)
+                        if not aheadHit then
+                            bridging = true
+                            pcall(tryBridgeAcrossGap, hum, seat, vehicle, char, dirXZ, gp, underHit)
+                            task.wait(0.8)
+                            bridging = false
+                        end
+                    end
+                end
+            elseif hum and root and not seat then
+                local gp = buildGroundParams(nil, char)
+                local dirXZ, isMoving = resolveForwardDir(hum, nil, root)
+                local isGrounded = (not state.fly) and (hum.FloorMaterial ~= Enum.Material.Air)
+                local underHit = isGrounded or findGroundAt(root.Position, root.Position.Y, gp, 4, 18)
+
+                if not underHit then
+                    bridging = true
+                    local okCall, didTp = pcall(tryTeleportFootToAheadGround, char, hum, root, dirXZ, gp, true)
+                    task.wait((okCall and didTp) and 0.5 or 0.25)
+                    bridging = false
+                elseif isMoving then
+                    local aheadHit = findGroundAt(root.Position + dirXZ * 8, root.Position.Y, gp, 4, 18)
+                    if not aheadHit then
+                        bridging = true
+                        local okCall, didTp = pcall(tryTeleportFootToAheadGround, char, hum, root, dirXZ, gp, false)
+                        task.wait((okCall and didTp) and 0.6 or 0.25)
+                        bridging = false
+                    end
+                end
+            end
+        end
+        task.wait(0.05)
+    end
+end)
 
 local function moveToTargetSmooth(targetPart)
     local char = LocalPlayer.Character
@@ -1463,14 +1762,7 @@ local function moveToTargetSmooth(targetPart)
     bg.CFrame = seat.CFrame
     bg.Parent = seat
 
-    local groundParams = RaycastParams.new()
-    groundParams.FilterType = Enum.RaycastFilterType.Exclude
-    local groundExclude = { vehicle, char }
-    local missionsFolder = workspace:FindFirstChild("ActiveMissions")
-    if missionsFolder then
-        table.insert(groundExclude, missionsFolder)
-    end
-    groundParams.FilterDescendantsInstances = groundExclude
+    local groundParams = buildGroundParams(vehicle, char)
 
     state.isAutoMoving = true
     local function getPassenger()
@@ -1492,18 +1784,8 @@ local function moveToTargetSmooth(targetPart)
         return targetPart.Position
     end
 
-    local function smoothBrake()
-        for _ = 1, 8 do
-            if not state.running then break end
-            if bv.Velocity.Magnitude <= 2 then break end
-            bv.Velocity = bv.Velocity * 0.65
-            RunService.Heartbeat:Wait()
-        end
-        bv.Velocity = Vector3.zero
-    end
-
     local lastStreamAt = 0
-    while state.running and state.autoRideGo and targetPart.Parent do
+    while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent do
         local curSeat = hum and hum.SeatPart
         if not curSeat then
             if rideStatusLbl then
@@ -1533,89 +1815,87 @@ local function moveToTargetSmooth(targetPart)
 
         if horizDist > 20 and (os.clock() - lastStreamAt >= 0.4) then
             lastStreamAt = os.clock()
-            pcall(function()
-                LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * 80)
-            end)
+            requestForwardStream(seat.Position, dirXZ)
         end
 
-        -- Jika di bawah motor kosong, rem halus dulu baru lompat ke alas/bangunan pertama di depan
-        local underHit = workspace:Raycast(seat.Position + Vector3.new(0, 12, 0), Vector3.new(0, -80, 0), groundParams)
-        if not underHit and horizDist > 14 then
-            local bridgeHit = nil
-            local maxScan = math.max(14, horizDist - 8)
-            for d = 12, maxScan, 12 do
-                local testPos = seat.Position + dirXZ * d
-                local h = workspace:Raycast(testPos + Vector3.new(0, 30, 0), Vector3.new(0, -150, 0), groundParams)
-                if h and h.Position.Y >= seat.Position.Y - 40 and h.Position.Y <= seat.Position.Y + 40 then
-                    bridgeHit = h
-                    break
-                end
+        -- Jika di bawah motor kosong / terbang, pindai ke depan sampai menemukan alas pertama lalu teleport
+        local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 4, 24)
+        if not underHit and horizDist > 10 then
+            local maxScan = math.max(16, math.min(horizDist, 280))
+            requestForwardStream(seat.Position, dirXZ)
+            local bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 8, maxScan, 8, 35, 150)
+
+            if not bridgeHit then
+                bv.Velocity = Vector3.zero
+                task.wait(0.12)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 8, maxScan, 8, 35, 150)
             end
 
             if bridgeHit then
-                smoothBrake()
-                local curPivot = vehicle:GetPivot()
-                local rot = curPivot - curPivot.Position
-                local pivotOffset = curPivot.Position - seat.Position
-                local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.5, bridgeHit.Position.Z)
-                vehicle:PivotTo(CFrame.new(targetSeatPos + pivotOffset) * rot)
-                if char and char:FindFirstChild("HumanoidRootPart") then
-                    char.HumanoidRootPart.CFrame = seat.CFrame
-                    char.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
-                end
-                for _, p in ipairs(vehicle:GetDescendants()) do
-                    if p:IsA("BasePart") then
-                        p.AssemblyLinearVelocity = Vector3.zero
-                        p.AssemblyAngularVelocity = Vector3.zero
-                    end
-                end
+                bv.Velocity = Vector3.zero
+                local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 3.8, bridgeHit.Position.Z)
+                teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos)
+                underHit = bridgeHit
                 if rideStatusLbl then
                     rideStatusLbl.Text = "Status: Lompat ke alas depan (" .. math.floor(horizDist) .. " studs)"
                 end
             end
         end
 
-        local dest = Vector3.new(targetPos.X, targetPos.Y + 2.5, targetPos.Z)
-        local diff = dest - seat.Position
+        targetPos = getTargetPos()
+        horizDiff = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z)
+        horizDist = horizDiff.Magnitude
+        if horizDist <= 8 then
+            break
+        end
+        dirXZ = (horizDist > 0.1) and horizDiff.Unit or dirXZ
         local moveSpeed = (horizDist < 25) and math.clamp(horizDist * 1.5, 6, 30) or state.rideSpeed
-        bv.Velocity = diff.Unit * moveSpeed
+
+        if underHit then
+            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 8, 24)
+            local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
+            local desiredY = groundY + 3.2
+            local vy = math.clamp((desiredY - seat.Position.Y) * 6, -25, 25)
+            bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
+        elseif horizDist <= 25 then
+            local dest = Vector3.new(targetPos.X, targetPos.Y + 3.2, targetPos.Z)
+            local diff = dest - seat.Position
+            bv.Velocity = diff.Unit * moveSpeed
+        else
+            -- Jangan ikut terbang ke langit saat menunggu chunk/alas di depan ter-render
+            local safeVy = math.clamp(-seat.AssemblyLinearVelocity.Y * 0.5, -6, 0)
+            bv.Velocity = Vector3.new(dirXZ.X * math.min(moveSpeed, 45), safeVy, dirXZ.Z * math.min(moveSpeed, 45))
+        end
     end
 
-    -- Pengereman halus sebelum menyesuaikan ketinggian & melepas fisika agar tidak mati saat berhenti dadakan
-    smoothBrake()
-    local hit = workspace:Raycast(seat.Position + Vector3.new(0, 5, 0), Vector3.new(0, -100, 0), groundParams)
+    -- Perlambat & ratakan motor di atas permukaan jalan (mulai dari +5 studs agar tidak kena atap)
+    bv.Velocity = Vector3.zero
+    local hit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 5, 100)
     if hit then
         local targetY = hit.Position.Y + 3.2
         local deadline = os.clock() + 1.5
-        while state.running and state.autoRideGo and os.clock() < deadline do
+        while state.running and state.autoRideGo and state.autoRideMove and os.clock() < deadline do
             local dy = targetY - seat.Position.Y
             if math.abs(dy) <= 0.6 then
                 break
             end
-            bv.Velocity = Vector3.new(0, math.clamp(dy * 5, -10, 14), 0)
+            bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -12, 18), 0)
             RunService.Heartbeat:Wait()
         end
     end
 
-    smoothBrake()
+    bv.Velocity = Vector3.zero
     state.isAutoMoving = false
     if stepConn then
         stepConn:Disconnect()
-    end
-
-    -- Tahan tegak sambil melepas noclip bertahap agar tidak mental saat stop mendadak
-    for _, p in ipairs(vehicle:GetDescendants()) do
-        if p:IsA("BasePart") then
-            p.AssemblyLinearVelocity = Vector3.zero
-            p.AssemblyAngularVelocity = Vector3.zero
-        end
     end
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
     setModelNoclip(getPassenger(), false)
 
-    local settleUntil = os.clock() + 0.4
-    while state.running and os.clock() < settleUntil do
+    -- Tahan posisi tegak 0.35 detik agar motor tidak mental/terbalik saat mendarat
+    local settleUntil = os.clock() + 0.35
+    while state.running and state.autoRideGo and state.autoRideMove and os.clock() < settleUntil do
         bv.Velocity = Vector3.zero
         RunService.Heartbeat:Wait()
     end
@@ -1631,13 +1911,13 @@ local function moveToTargetSmooth(targetPart)
     end
 
     -- Tunggu sebentar di titik jemput/antar agar penumpang sempat naik/turun
-    if state.running and state.autoRideGo and targetPart.Parent then
+    if state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent then
         local arrivedPos = getTargetPos()
         if rideStatusLbl then
             rideStatusLbl.Text = "Status: Tiba, menunggu penumpang..."
         end
         local waitEnd = os.clock() + 2.2
-        while state.running and state.autoRideGo and targetPart.Parent and os.clock() < waitEnd do
+        while state.running and state.autoRideGo and state.autoRideMove and targetPart.Parent and os.clock() < waitEnd do
             if (getTargetPos() - arrivedPos).Magnitude > 20 then
                 break
             end
@@ -1798,16 +2078,20 @@ task.spawn(function()
                 local missions = workspace:FindFirstChild("ActiveMissions")
                 local guideTarget = missions and missions:FindFirstChild("RideGO_GuideTarget")
                 if guideTarget and guideTarget:IsA("BasePart") then
-                    local att = guideTarget:FindFirstChild("RideGO_TargetAtt")
-                    local tPos = (att and att:IsA("Attachment") and att.WorldPosition) or guideTarget.Position
-                    local char = LocalPlayer.Character
-                    local root = char and char:FindFirstChild("HumanoidRootPart")
-                    local curDist = root and Vector3.new(tPos.X - root.Position.X, 0, tPos.Z - root.Position.Z).Magnitude or 999
-                    if curDist > 12 then
-                        rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
-                        moveToTargetSmooth(guideTarget)
+                    if state.autoRideMove then
+                        local att = guideTarget:FindFirstChild("RideGO_TargetAtt")
+                        local tPos = (att and att:IsA("Attachment") and att.WorldPosition) or guideTarget.Position
+                        local char = LocalPlayer.Character
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+                        local curDist = root and Vector3.new(tPos.X - root.Position.X, 0, tPos.Z - root.Position.Z).Magnitude or 999
+                        if curDist > 12 then
+                            rideStatusLbl.Text = "Status: Menuju titik jemput/antar..."
+                            moveToTargetSmooth(guideTarget)
+                        else
+                            rideStatusLbl.Text = "Status: Sudah di titik tujuan, menunggu..."
+                        end
                     else
-                        rideStatusLbl.Text = "Status: Sudah di titik tujuan, menunggu..."
+                        rideStatusLbl.Text = "Status: Order aktif! Silakan kendarai motor ke tujuan"
                     end
                     task.wait(0.4)
                 else
