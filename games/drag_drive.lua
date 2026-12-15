@@ -2127,12 +2127,24 @@ local function protectHumanoidRide(hum, enabled)
     end)
 end
 
+local function anchorVehicleAndChar(vehicle, char, anchored)
+    local function setModel(model)
+        if not model then return end
+        for _, p in ipairs(model:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.Anchored = anchored
+            end
+        end
+    end
+    setModel(vehicle)
+    setModel(char)
+end
+
 local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
     if not seat or not vehicle or not seat.Parent then return false end
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     protectHumanoidRide(hum, true)
-    local savedAnchor = seat.Anchored
-    seat.Anchored = true
+    anchorVehicleAndChar(vehicle, char, true)
     zeroModelPhysics(vehicle, char)
 
     local deadline = os.clock() + 3.0
@@ -2152,14 +2164,14 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
                 end
                 RunService.Heartbeat:Wait()
             end
-            seat.Anchored = savedAnchor
+            anchorVehicleAndChar(vehicle, char, false)
             return true
         end
         task.wait(0.25)
     end
 
     -- Jangan teleport ke ruang kosong/void jika alas tujuan belum ter-stream
-    seat.Anchored = savedAnchor
+    anchorVehicleAndChar(vehicle, char, false)
     return false
 end
 
@@ -2395,10 +2407,15 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
 
             if bridgeHit then
+                anchorVehicleAndChar(vehicle, char, true)
                 local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                 local targetSeatPos = Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z)
                 teleportVehicleToSeatPos(vehicle, seat, char, targetSeatPos, dirXZ)
-                seat.Anchored = savedSeatAnchor
+                for _ = 1, 3 do
+                    zeroModelPhysics(vehicle, char)
+                    RunService.Heartbeat:Wait()
+                end
+                anchorVehicleAndChar(vehicle, char, false)
                 underHit = bridgeHit
                 if rideStatusLbl then
                     rideStatusLbl.Text = "Status: 7. Teleport ke alas depan (" .. math.floor(horizDist) .. " studs)"
