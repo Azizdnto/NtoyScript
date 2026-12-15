@@ -34,9 +34,9 @@ local state = {
     autoBarista = false,
     autoCleanTables = true,
     autoRestock = true,
-    autoTeleportCafe = true,
-    noclipWalk = true,
-    walkSpeed = 28,
+    autoTeleportCafe = false,
+    noclipWalk = false,
+    walkSpeed = 16,
     antiAfk = true,
     autoRejoin = false,
     isWalking = false,
@@ -608,15 +608,15 @@ createToggle(baristaPage, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse
     state.autoRestock = v
 end)
 
-createToggle(baristaPage, "Noclip Saat Jalan (Anti Nyangkut)", "Tembus meja/kursi Cafe agar pergerakan karakter lancar", true, function(v)
+createToggle(baristaPage, "Noclip Saat Jalan (Opsional Anti Nyangkut)", "Aktifkan hanya jika tersangkut (default mati demi keamanan anti-cheat)", false, function(v)
     state.noclipWalk = v
 end)
 
-createToggle(baristaPage, "Auto Teleport ke Cafe Jika Jauh", "Jika jarak ke Cafe > 220 studs, teleport ke Cafe lalu jalan otomatis", true, function(v)
+createToggle(baristaPage, "Auto Teleport ke Cafe Jika Jauh", "Opsional: jika jarak > 220 studs teleport ke Cafe (lebih aman naik motor ke Cafe)", false, function(v)
     state.autoTeleportCafe = v
 end)
 
-createSlider(baristaPage, "Kecepatan Jalan (WalkSpeed)", 16, 80, state.walkSpeed, function(v)
+createSlider(baristaPage, "Kecepatan Jalan (WalkSpeed)", 16, 50, state.walkSpeed, function(v)
     state.walkSpeed = v
 end)
 
@@ -960,21 +960,16 @@ local function triggerPrompt(prompt)
         return false
     end
 
-    local usedFire = false
-    if type(fireproximityprompt) == "function" then
-        usedFire = pcall(fireproximityprompt, prompt)
-        task.wait(0.2)
-        if not prompt.Parent or not prompt.Enabled then
-            return true
-        end
-    end
-
     local hold = math.max(0, prompt.HoldDuration or 0)
-    pcall(function() prompt:InputHoldBegin() end)
-    task.wait(hold + 0.15)
-    pcall(function() prompt:InputHoldEnd() end)
+    local okBegin = pcall(function()
+        prompt:InputHoldBegin()
+    end)
+    task.wait(hold + 0.25)
+    pcall(function()
+        prompt:InputHoldEnd()
+    end)
     task.wait(0.2)
-    return usedFire or not prompt.Enabled
+    return okBegin
 end
 
 local function equipBaristaToolIfAny()
@@ -1128,6 +1123,7 @@ end)
 -- Main Auto Barista Loop
 local lastJobClickAt = 0
 local lastStandbyAt = 0
+local lastBaristaStreamAt = 0
 task.spawn(function()
     while state.running do
         updateStatsLabel()
@@ -1152,17 +1148,24 @@ task.spawn(function()
                 end
 
                 local cafeDist = (root.Position - CAFE_CENTER_POS).Magnitude
-                if cafeDist > 220 and state.autoTeleportCafe then
-                    teleportToCafe()
+                if cafeDist > 220 then
+                    if state.autoTeleportCafe then
+                        teleportToCafe()
+                    else
+                        setStatus("Pergi ke Cafe (-4990, -715) dulu atau klik Teleport ke Cafe")
+                        task.wait(0.6)
+                    end
                     return
                 end
 
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(CAFE_CENTER_POS)
-                end)
-
                 local bj = workspace:FindFirstChild("BaristaJob")
                 if not bj then
+                    if os.clock() - lastBaristaStreamAt >= 3.0 then
+                        lastBaristaStreamAt = os.clock()
+                        pcall(function()
+                            LocalPlayer:RequestStreamAroundAsync(CAFE_CENTER_POS)
+                        end)
+                    end
                     setStatus("Menunggu area BaristaJob termuat...")
                     task.wait(0.5)
                     return

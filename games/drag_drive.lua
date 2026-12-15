@@ -41,9 +41,9 @@ local state = {
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
-    baristaAutoTeleport = true,
-    baristaNoclipWalk = true,
-    baristaWalkSpeed = 28,
+    baristaAutoTeleport = false,
+    baristaNoclipWalk = false,
+    baristaWalkSpeed = 16,
     isBaristaWalking = false,
     baristaTasksDone = 0,
     walkSpeed = 16,
@@ -803,15 +803,15 @@ controls.baristaRestock = createToggle(baristaPage, "Auto Restock Warehouse", "O
     state.baristaRestock = v
 end)
 
-controls.baristaNoclipWalk = createToggle(baristaPage, "Noclip Saat Jalan (Anti Nyangkut)", "Tembus meja/kursi Cafe agar pergerakan karakter lancar", true, function(v)
+controls.baristaNoclipWalk = createToggle(baristaPage, "Noclip Saat Jalan (Opsional Anti Nyangkut)", "Aktifkan hanya jika tersangkut (default mati demi keamanan anti-cheat)", false, function(v)
     state.baristaNoclipWalk = v
 end)
 
-controls.baristaAutoTeleport = createToggle(baristaPage, "Auto Teleport ke Cafe Jika Jauh", "Jika jarak ke Cafe > 220 studs, teleport ke Cafe lalu jalan otomatis", true, function(v)
+controls.baristaAutoTeleport = createToggle(baristaPage, "Auto Teleport ke Cafe Jika Jauh", "Opsional: jika jarak > 220 studs teleport ke Cafe (lebih aman naik motor ke Cafe)", false, function(v)
     state.baristaAutoTeleport = v
 end)
 
-controls.baristaWalkSpeed = createSlider(baristaPage, "Kecepatan Jalan Barista (WalkSpeed)", 16, 80, state.baristaWalkSpeed, function(v)
+controls.baristaWalkSpeed = createSlider(baristaPage, "Kecepatan Jalan Barista (WalkSpeed)", 16, 50, state.baristaWalkSpeed, function(v)
     state.baristaWalkSpeed = v
 end)
 
@@ -1062,9 +1062,9 @@ local DEFAULT_CONFIG = {
     autoBarista = false,
     baristaCleanTables = true,
     baristaRestock = true,
-    baristaAutoTeleport = true,
-    baristaNoclipWalk = true,
-    baristaWalkSpeed = 28,
+    baristaAutoTeleport = false,
+    baristaNoclipWalk = false,
+    baristaWalkSpeed = 16,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -2791,21 +2791,17 @@ local function triggerBaristaPrompt(prompt)
         return false
     end
 
-    local usedFire = false
-    if type(fireproximityprompt) == "function" then
-        usedFire = pcall(fireproximityprompt, prompt)
-        task.wait(0.2)
-        if not prompt.Parent or not prompt.Enabled then
-            return true
-        end
-    end
-
+    -- Gunakan input native ProximityPrompt tanpa fireproximityprompt agar aman dari anti-cheat
     local hold = math.max(0, prompt.HoldDuration or 0)
-    pcall(function() prompt:InputHoldBegin() end)
-    task.wait(hold + 0.15)
-    pcall(function() prompt:InputHoldEnd() end)
+    local okBegin = pcall(function()
+        prompt:InputHoldBegin()
+    end)
+    task.wait(hold + 0.25)
+    pcall(function()
+        prompt:InputHoldEnd()
+    end)
     task.wait(0.2)
-    return usedFire or not prompt.Enabled
+    return okBegin
 end
 
 local function equipBaristaToolIfAny()
@@ -2955,6 +2951,7 @@ end)
 
 local lastBaristaJobAt = 0
 local lastBaristaStandbyAt = 0
+local lastBaristaStreamAt = 0
 task.spawn(function()
     while state.running do
         updateBaristaStats()
@@ -2977,17 +2974,24 @@ task.spawn(function()
                 end
 
                 local cafeDist = (root.Position - CAFE_CENTER_POS).Magnitude
-                if cafeDist > 220 and state.baristaAutoTeleport then
-                    teleportToBaristaCafe()
+                if cafeDist > 220 then
+                    if state.baristaAutoTeleport then
+                        teleportToBaristaCafe()
+                    else
+                        setBaristaStatus("Pergi ke Cafe (-4990, -715) dulu atau klik Teleport ke Cafe")
+                        task.wait(0.6)
+                    end
                     return
                 end
 
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(CAFE_CENTER_POS)
-                end)
-
                 local bj = workspace:FindFirstChild("BaristaJob")
                 if not bj then
+                    if os.clock() - lastBaristaStreamAt >= 3.0 then
+                        lastBaristaStreamAt = os.clock()
+                        pcall(function()
+                            LocalPlayer:RequestStreamAroundAsync(CAFE_CENTER_POS)
+                        end)
+                    end
                     setBaristaStatus("Menunggu area BaristaJob termuat...")
                     task.wait(0.5)
                     return
