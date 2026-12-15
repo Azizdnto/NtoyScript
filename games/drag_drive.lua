@@ -41,6 +41,7 @@ local state = {
     noclip = false,
     fly = false,
     flySpeed = 60,
+    antiAfk = true,
     autoRejoin = false,
     privateServerCode = env.NtoyScriptPSCode or "",
 }
@@ -884,6 +885,14 @@ vehicleStatusLbl = makeLabel(actionCard, {
 })
 
 -- Settings Page
+local applyAntiAfk
+createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", true, function(v)
+    state.antiAfk = v
+    if applyAntiAfk then
+        pcall(applyAntiAfk, v)
+    end
+end)
+
 createToggle(settingsPage, "Auto Rejoin saat Kick / Disconnect", "Otomatis masuk ulang saat terkena kick atau timeout", false, function(v)
     state.autoRejoin = v
 end)
@@ -995,6 +1004,10 @@ local function cleanup()
     state.autoRideGo = false
     state.noclip = false
     state.fly = false
+    state.antiAfk = false
+    if applyAntiAfk then
+        pcall(applyAntiAfk, false)
+    end
     if clearFly then
         pcall(clearFly)
     end
@@ -1443,12 +1456,7 @@ local function teleportToGuideTarget()
         guideTarget.Position.Z - dirXZ.Z * offsetBack
     )
 
-    rideStatusLbl.Text = "Status: Memuat area sebelum target..."
-    pcall(function()
-        LocalPlayer:RequestStreamAroundAsync(approachXZ)
-    end)
-    task.wait(0.45)
-
+    rideStatusLbl.Text = "Status: Memuat jalan di area tujuan..."
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     local exclude = { char, missions }
@@ -1457,31 +1465,31 @@ local function teleportToGuideTarget()
     end
     params.FilterDescendantsInstances = exclude
 
-    local hit = workspace:Raycast(approachXZ + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
-    local destY = (hit and (hit.Position.Y + 3.5)) or (guideTarget.Position.Y + 3.5)
-    local destPos = Vector3.new(approachXZ.X, destY, approachXZ.Z)
-
-    local savedTP = {}
-    local function setNoclipTemp(model, enabled)
-        if not model then return end
-        for _, p in ipairs(model:GetDescendants()) do
-            if p:IsA("BasePart") then
-                if enabled then
-                    if savedTP[p] == nil then
-                        savedTP[p] = p.CanCollide
-                    end
-                    p.CanCollide = false
-                elseif savedTP[p] ~= nil then
-                    p.CanCollide = savedTP[p]
-                end
-            end
+    -- Tunggu sampai permukaan jalan di titik tujuan benar-benar termuat agar tidak jatuh ke void
+    local hit = nil
+    local deadline = os.clock() + 2.5
+    while state.running and os.clock() < deadline do
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(approachXZ)
+        end)
+        hit = workspace:Raycast(approachXZ + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), params)
+        if hit then
+            break
         end
+        task.wait(0.25)
     end
 
-    setNoclipTemp(vehicle, true)
-    setNoclipTemp(char, true)
+    if not hit then
+        rideStatusLbl.Text = "Status: Jalan tujuan belum termuat, coba klik lagi"
+        return
+    end
+
+    local destPos = Vector3.new(approachXZ.X, hit.Position.Y + 4.5, approachXZ.Z)
 
     if vehicle and seat then
+        local savedAnchor = seat.Anchored
+        seat.Anchored = true
+
         local curPivot = vehicle:GetPivot()
         local rot = curPivot - curPivot.Position
         local pivotOffset = curPivot.Position - seat.Position
@@ -1492,16 +1500,15 @@ local function teleportToGuideTarget()
                 p.AssemblyAngularVelocity = Vector3.zero
             end
         end
+
+        task.wait(0.25)
+        seat.Anchored = savedAnchor
     else
+        root.AssemblyLinearVelocity = Vector3.zero
         root.CFrame = CFrame.new(destPos)
     end
 
-    task.wait(0.15)
-    if not state.isAutoMoving then
-        setNoclipTemp(vehicle, false)
-        setNoclipTemp(char, false)
-    end
-    rideStatusLbl.Text = "Status: Mendarat ~25 studs sebelum target (noclip), lanjut jalan"
+    rideStatusLbl.Text = "Status: Mendarat ~25 studs sebelum target, lanjut jalan"
 end
 
 tpTargetBtn.MouseButton1Click:Connect(function()
@@ -1750,6 +1757,48 @@ task.spawn(function()
         end
     end
 end)
+
+-- Anti-AFK (menonaktifkan listener LocalPlayer.Idled tanpa VirtualInputManager/VirtualUser)
+local disabledIdledConns = {}
+applyAntiAfk = function(enabled)
+    if enabled then
+        if type(getconnections) == "function" then
+            local ok, list = pcall(getconnections, LocalPlayer.Idled)
+            if ok and type(list) == "table" then
+                for _, conn in ipairs(list) do
+                    if conn and conn.Function and type(conn.Disable) == "function" then
+                        pcall(function()
+                            conn:Disable()
+                            table.insert(disabledIdledConns, conn)
+                        end)
+                    end
+                end
+            end
+        end
+    else
+        for _, conn in ipairs(disabledIdledConns) do
+            if conn and type(conn.Enable) == "function" then
+                pcall(function()
+                    conn:Enable()
+                end)
+            end
+        end
+        table.clear(disabledIdledConns)
+    end
+end
+
+track(LocalPlayer.Idled:Connect(function()
+    if state.running and state.antiAfk then
+        applyAntiAfk(true)
+        if type(mousemoverel) == "function" then
+            pcall(mousemoverel, 1, 0)
+            task.wait(0.05)
+            pcall(mousemoverel, -1, 0)
+        end
+    end
+end))
+
+applyAntiAfk(state.antiAfk)
 
 switchTab("Main")
 
