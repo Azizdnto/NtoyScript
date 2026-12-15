@@ -2425,29 +2425,79 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         if phase == "dropoff" then
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
-            local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 18, 40)
-            if not underHit and not aheadGround then
+            local aheadCheckDist = math.clamp(moveSpeed * 0.35, 14, 28)
+            local needAhead = (horizDist > aheadCheckDist + 6)
+            local aheadGround = needAhead and findGroundAt(seat.Position + dirXZ * aheadCheckDist, seat.Position.Y, groundParams, 18, 40) or underHit
+            if not underHit or (needAhead and not aheadGround) then
+                pcall(function()
+                    hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                    hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                    hum.PlatformStand = false
+                end)
+                if underHit and bv.Velocity.Magnitude > 12 then
+                    -- Masih ada alas di bawah: rem bertahap secara mulus agar tidak dadakan & mati
+                    seat.Anchored = false
+                    seat.Throttle = 0
+                    seat.Steer = 0
+                    for _ = 1, 5 do
+                        if not state.running or not state.autoRideGo then break end
+                        local curUnder = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
+                        if not curUnder then break end
+                        local curDesiredY = curUnder.Position.Y + seatClearance
+                        local curVy = math.clamp((curDesiredY - seat.Position.Y) * 6, -12, 12)
+                        bv.Velocity = Vector3.new(bv.Velocity.X * 0.55, curVy, bv.Velocity.Z * 0.55)
+                        RunService.Heartbeat:Wait()
+                    end
+                end
                 bv.Velocity = Vector3.zero
                 zeroModelPhysics(vehicle, char)
                 seat.Anchored = true
                 requestForwardStream(seat.Position, dirXZ)
 
                 local bridgeHit = nil
+                local scanStart = underHit and (aheadCheckDist + 2) or 6
                 local maxScan = math.min(horizDist, 280)
-                if maxScan >= 6 then
-                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 6, maxScan, 8, 35, 150, true)
+                if maxScan >= scanStart then
+                    bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, scanStart, maxScan, 8, 35, 150, true)
                 end
                 if not bridgeHit and horizDist > 280 then
                     bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 288, math.min(horizDist, 450), 12, 40, 180, true)
+                end
+                if bridgeHit then
+                    -- Jika titik mendarat berada di tepi lubang kedua, coba cari alas yang lebih lebar di depannya
+                    local postHit = findGroundAt(bridgeHit.Position + dirXZ * 8, bridgeHit.Position.Y, groundParams, 18, 40)
+                    if not postHit then
+                        local landedDist = Vector3.new(bridgeHit.Position.X - seat.Position.X, 0, bridgeHit.Position.Z - seat.Position.Z).Magnitude
+                        local nextStart = landedDist + 12
+                        if horizDist > nextStart then
+                            local deeperHit = findForwardGround(seat.Position, dirXZ, groundParams, nextStart, math.min(horizDist, 450), 10, 40, 180, true)
+                            if deeperHit then
+                                bridgeHit = deeperHit
+                            end
+                        end
+                    end
                 end
                 if not bridgeHit and horizDist <= 16 then
                     bridgeHit = findGroundAt(targetPos, targetPos.Y, groundParams, 8, 60)
                 end
 
                 if bridgeHit then
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                        hum.PlatformStand = false
+                    end)
                     local tpY = bridgeHit.Position.Y + seatClearance + 0.25
                     teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
+                    bv.Velocity = Vector3.zero
+                    zeroModelPhysics(vehicle, char)
+                    RunService.Heartbeat:Wait()
                     seat.Anchored = false
+                    zeroModelPhysics(vehicle, char)
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+                    end)
                 else
                     if rideStatusLbl then
                         rideStatusLbl.Text = "Status: 7. Bawah kosong! Tunggu alas depan termuat..."
