@@ -2452,7 +2452,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                         end)
                     end)
                 end
-                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 1200), 16, 45, 180, true)
+                bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 10000), 16, 45, 180, true)
             end
 
             if not bridgeHit and horizDist <= 16 then
