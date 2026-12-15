@@ -1679,10 +1679,12 @@ local function resolveForwardDir(hum, seat, root)
 end
 
 local function requestForwardStream(originPos, dirXZ)
-    pcall(function()
-        LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 85)
-        LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 175)
-        LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 260)
+    task.spawn(function()
+        pcall(function()
+            LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 85)
+            LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 175)
+            LocalPlayer:RequestStreamAroundAsync(originPos + dirXZ * 260)
+        end)
     end)
 end
 
@@ -2425,9 +2427,14 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             end
 
             if phase == "dropoff" and not bridgeHit and horizDist > 450 then
-                pcall(function()
-                    LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * math.min(horizDist, 600))
-                end)
+                if os.clock() - lastStreamAt >= 0.35 then
+                    lastStreamAt = os.clock()
+                    task.spawn(function()
+                        pcall(function()
+                            LocalPlayer:RequestStreamAroundAsync(seat.Position + dirXZ * math.min(horizDist, 600))
+                        end)
+                    end)
+                end
                 bridgeHit = findForwardGround(seat.Position, dirXZ, groundParams, 455, math.min(horizDist, 1200), 16, 45, 180, true)
             end
 
@@ -2643,7 +2650,7 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
     if seat and seat.Parent then
         seat.Throttle = 0
         seat.Steer = 0
-        seat.Anchored = true
+        seat.Anchored = (phase ~= "dropoff")
         zeroModelPhysics(vehicle, char)
         holdBv = Instance.new("BodyVelocity")
         holdBv.MaxForce = Vector3.new(1e9, 0, 1e9)
@@ -2666,7 +2673,7 @@ local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, 
         if seat then
             seat.Throttle = 0
             seat.Steer = 0
-            seat.Anchored = true
+            seat.Anchored = (phase ~= "dropoff")
         end
         local pass = getPassengerModel()
         if pass then
