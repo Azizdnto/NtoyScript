@@ -2114,8 +2114,23 @@ local function getMissionPhase(app, guideTarget, seat)
     return guideTarget and "pickup" or "idle"
 end
 
+local function protectHumanoidRide(hum, enabled)
+    if not hum then return end
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not enabled)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not enabled)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, not enabled)
+        if enabled then
+            hum.PlatformStand = false
+            hum.Jump = false
+        end
+    end)
+end
+
 local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, groundParams, seatClearance)
     if not seat or not vehicle or not seat.Parent then return false end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    protectHumanoidRide(hum, true)
     local savedAnchor = seat.Anchored
     seat.Anchored = true
     zeroModelPhysics(vehicle, char)
@@ -2130,8 +2145,13 @@ local function teleportVehicleSafeToXZ(seat, vehicle, char, destPos, facePos, gr
             local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or nil
             local landY = hit.Position.Y + seatClearance + 0.25
             teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(destPos.X, landY, destPos.Z), lookDir)
-            zeroModelPhysics(vehicle, char)
-            task.wait(0.15)
+            for _ = 1, 10 do
+                zeroModelPhysics(vehicle, char)
+                if hum and hum.SeatPart ~= seat then
+                    pcall(function() seat:Sit(hum) end)
+                end
+                RunService.Heartbeat:Wait()
+            end
             seat.Anchored = savedAnchor
             return true
         end
@@ -2190,10 +2210,15 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         phase, startHoriz, initialTargetPos.X, initialTargetPos.Y, initialTargetPos.Z, seat.Position.X, seat.Position.Y, seat.Position.Z))
 
     state.isAutoMoving = true
+    protectHumanoidRide(hum, true)
     local stepConn = RunService.Stepped:Connect(function()
         setModelNoclip(vehicle, true)
         setModelNoclip(char, true)
         setModelNoclip(getPassengerModel(), true)
+        if seat and seat.Parent then
+            seat.Throttle = 0
+            seat.Steer = 0
+        end
     end)
 
     local reason = "arrived"
@@ -2413,6 +2438,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     if stepConn then
         stepConn:Disconnect()
     end
+    seat.Anchored = true
     zeroModelPhysics(vehicle, char)
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
@@ -2428,6 +2454,8 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     bv:Destroy()
     bg:Destroy()
     zeroModelPhysics(vehicle, char)
+    seat.Anchored = savedSeatAnchor
+    protectHumanoidRide(hum, false)
     state.isAutoMoving = false
     local endTarget = guideTarget.Parent and getTargetPos(guideTarget) or initialTargetPos
     local remainDist = Vector3.new(endTarget.X - seat.Position.X, 0, endTarget.Z - seat.Position.Z).Magnitude
