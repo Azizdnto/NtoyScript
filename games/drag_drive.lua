@@ -1304,11 +1304,21 @@ local function tryBridgeAcrossGap(seat, vehicle, char, dirXZ, groundParams, unde
     if bridgeHit then
         local targetSeatPos = Vector3.new(bridgeHit.Position.X, bridgeHit.Position.Y + 4.5, bridgeHit.Position.Z)
         vehicle:PivotTo(CFrame.new(targetSeatPos + pivotOffset) * rot)
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            char.HumanoidRootPart.CFrame = seat.CFrame
+            char.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+        end
         for _, p in ipairs(vehicle:GetDescendants()) do
             if p:IsA("BasePart") then
                 p.AssemblyLinearVelocity = Vector3.zero
                 p.AssemblyAngularVelocity = Vector3.zero
             end
+        end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.SeatPart ~= seat then
+            pcall(function()
+                seat:Sit(hum)
+            end)
         end
         if rideStatusLbl then
             rideStatusLbl.Text = "Status: Melompat ke jalan di seberang"
@@ -1453,7 +1463,7 @@ local function moveToTargetSmooth(targetPart)
 
         local dirXZ = (horizDist > 0.1) and horizDiff.Unit or Vector3.new(0, 0, -1)
 
-        -- Cek permukaan di depan (hanya 0 dan ±35 derajat agar tidak berputar-putar di tepi)
+        -- Cek permukaan di ketinggian motor (+4 studs), atau jalan naik (+18 studs) jika ada tanjakan/jembatan
         local chosenDir, chosenHit = nil, nil
         for _, angleDeg in ipairs({ 0, 35, -35 }) do
             local rad = math.rad(angleDeg)
@@ -1461,6 +1471,12 @@ local function moveToTargetSmooth(targetPart)
             local testDir = Vector3.new(dirXZ.X * cosA - dirXZ.Z * sinA, 0, dirXZ.X * sinA + dirXZ.Z * cosA)
             local probePos = seat.Position + testDir * math.min(6, horizDist)
             local hitProbe = workspace:Raycast(probePos + Vector3.new(0, 4, 0), Vector3.new(0, -250, 0), groundParams)
+            if not hitProbe then
+                local highProbe = workspace:Raycast(probePos + Vector3.new(0, 18, 0), Vector3.new(0, -250, 0), groundParams)
+                if highProbe and highProbe.Position.Y <= seat.Position.Y + 16 then
+                    hitProbe = highProbe
+                end
+            end
             if hitProbe then
                 chosenDir = testDir
                 chosenHit = hitProbe
