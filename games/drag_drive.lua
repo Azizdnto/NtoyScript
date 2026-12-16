@@ -1643,8 +1643,15 @@ local function ensureRideGoOnline(app)
     local homePage = pagesFolder and pagesFolder:FindFirstChild("HomePage")
     local goSlider = homePage and homePage:FindFirstChild("GoSlider")
     local lbl = goSlider and goSlider:FindFirstChild("Label")
+    local handle = goSlider and (goSlider:FindFirstChild("Handle") or goSlider:FindFirstChild("Knob"))
     local upTxt = lbl and string.upper(lbl.Text or "") or ""
-    if (upTxt:find("SLIDE TO GO ONLINE", 1, true) or upTxt:find("GESER UNTUK ONLINE", 1, true)) and not upTxt:find("OFFLINE", 1, true) then
+    local isHandleLeft = (handle and handle:IsA("GuiObject") and goSlider.AbsoluteSize.X > 10
+        and handle.AbsolutePosition.X < (goSlider.AbsolutePosition.X + goSlider.AbsoluteSize.X * 0.35))
+    local needsOnline = (upTxt:find("SLIDE TO GO ONLINE", 1, true)
+        or upTxt:find("GESER UNTUK ONLINE", 1, true)
+        or isHandleLeft)
+        and not upTxt:find("OFFLINE", 1, true)
+    if goSlider and needsOnline then
         if os.clock() - lastOnlineAt >= 1.2 then
             lastOnlineAt = os.clock()
             if rideStatusLbl then
@@ -1655,8 +1662,7 @@ local function ensureRideGoOnline(app)
                     taxiEvent:FireServer("GoOnline")
                 end)
             end
-            local handle = goSlider:FindFirstChild("Handle") or goSlider:FindFirstChild("Knob") or goSlider
-            slideHorizontal(goSlider, handle)
+            slideHorizontal(goSlider, handle or goSlider)
         end
         return false
     end
@@ -4371,7 +4377,10 @@ local function findVisibleMenuPlayButton()
                         end
                     end
                     local up = string.upper(txt)
-                    if up:find("PLAY", 1, true) and not up:find("LOW DEVICE", 1, true) and not up:find("DISPLAY", 1, true) and not up:find("PLAYER", 1, true) then
+                    local isPlayWord = up:find("PLAY", 1, true) or up:find("MAIN", 1, true)
+                    local isBlockedWord = up:find("LOW DEVICE", 1, true) or up:find("PERANGKAT RENDAH", 1, true)
+                        or up:find("DISPLAY", 1, true) or up:find("PLAYER", 1, true) or up:find("PEMAIN", 1, true)
+                    if isPlayWord and not isBlockedWord then
                         return desc
                     end
                 end
