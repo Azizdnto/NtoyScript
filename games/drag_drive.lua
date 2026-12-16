@@ -3197,6 +3197,13 @@ task.spawn(function()
             end
         else
             state.isAutoMoving = false
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if h then
+                pcall(function()
+                    h:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+                end)
+            end
         end
         task.wait(0.25)
     end
@@ -4385,13 +4392,21 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
         hum.PlatformStand = true
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+        if hum.SeatPart then
+            hum.Sit = false
+        end
     end)
 
     local arrived = false
-    local deadline = os.clock() + 60
+    local initDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+    local deadline = os.clock() + math.max(90, initDist / 12)
     local lastStreamAt = 0
 
     while state.running and state.autoCourier and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
+        if hum.SeatPart then
+            hum.Sit = false
+        end
         local curPos = root.Position
         local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
         local horizDist = flatDiff.Magnitude
@@ -4452,6 +4467,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
         hum.PlatformStand = false
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
         hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
     end)
     return arrived
 end
@@ -4493,6 +4509,9 @@ task.spawn(function()
                     curHum.Sit = false
                     task.wait(0.15)
                 end
+                pcall(function()
+                    curHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+                end)
 
                 local boxTool, isEquipped = getCourierBoxTool()
                 local beamPos, beamObj = findCourierBeamTarget(curChar)
@@ -4513,15 +4532,31 @@ task.spawn(function()
 
                     if destPos then
                         flyCourierToPosition(destPos, 6, "Terbang antar Box ke tujuan")
-                        local prompt = findAnyNearbyPrompt(curRoot.Position, 20)
+                        -- Pastikan Box terpasang, lalu picu prompt/touch di titik tujuan agar langsung lanjut ke paket berikutnya
+                        local bNow, bEq = getCourierBoxTool()
+                        if bNow and not bEq then
+                            pcall(function() curHum:EquipTool(bNow) end)
+                        end
+                        curHum:MoveTo(destPos)
+                        local prompt = findAnyNearbyPrompt(curRoot.Position, 22)
                         if prompt and prompt.Enabled then
                             triggerBaristaPrompt(prompt)
-                        elseif destObj and destObj.Parent and destObj:IsA("BasePart") and type(firetouchinterest) == "function" then
-                            pcall(firetouchinterest, curRoot, destObj, 0)
-                            task.wait(0.05)
-                            pcall(firetouchinterest, curRoot, destObj, 1)
+                        else
+                            local touchPart = nil
+                            if destObj and destObj.Parent then
+                                if destObj:IsA("BasePart") then
+                                    touchPart = destObj
+                                elseif destObj:IsA("Attachment") and destObj.Parent:IsA("BasePart") then
+                                    touchPart = destObj.Parent
+                                end
+                            end
+                            if touchPart and type(firetouchinterest) == "function" then
+                                pcall(firetouchinterest, curRoot, touchPart, 0)
+                                task.wait(0.05)
+                                pcall(firetouchinterest, curRoot, touchPart, 1)
+                            end
                         end
-                        task.wait(0.35)
+                        task.wait(0.5)
                     elseif courierStatusLbl then
                         courierStatusLbl.Text = "Status: Memegang Box, menunggu titik tujuan..."
                     end
@@ -4562,6 +4597,13 @@ task.spawn(function()
             end
         else
             state.isAutoMoving = false
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if h then
+                pcall(function()
+                    h:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+                end)
+            end
         end
         task.wait(0.3)
     end
