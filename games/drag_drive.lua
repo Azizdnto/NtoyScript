@@ -3838,7 +3838,7 @@ end
 local COURIER_PRETELEPORT_DIST = 200 -- teleport berhenti 200 studs sebelum target, sisanya jalan kaki
 local COURIER_TELEPORT_MIN_DIST = 250
 
--- Jalan pelan ke target Courier (sama seperti RideGO pickup: setelah teleport 40 studs sebelum target)
+-- Terbang (noclip) ke target Courier setelah teleport
 local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
     local function currentTarget()
         if targetObj and targetObj.Parent then
@@ -3854,8 +3854,6 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
     end
 
     local reason = "arrived"
-    local lastProgressPos = nil
-    local lastProgressAt = os.clock()
     state.isAutoMoving = true
 
     -- Noclip selama jalan: tembus tembok/bangunan di jalur
@@ -3872,11 +3870,12 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
             end
         end
     end)
+    local flyBv, flyBg = nil, nil
     local startChar = LocalPlayer.Character
     local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
     local startTarget = currentTarget()
     local startDist = startRoot and Vector3.new(startTarget.X - startRoot.Position.X, 0, startTarget.Z - startRoot.Position.Z).Magnitude or 0
-    -- Batas waktu menyesuaikan jarak (jalan jauh butuh lebih lama)
+    -- Batas waktu menyesuaikan jarak (terbang jauh butuh lebih lama)
     local deadline = os.clock() + math.max(25, startDist / math.max(10, state.courierSpeed * 0.5) + 15)
 
     while state.running and state.autoCourier and os.clock() < deadline do
@@ -3887,7 +3886,6 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
             reason = "dead"
             break
         end
-        lastProgressPos = lastProgressPos or root.Position
 
         if mode == "pickup_box" then
             if findCourierBeamTarget(char) or getCourierBoxTool() then
@@ -3906,13 +3904,31 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
         end
 
         local cur = currentTarget()
+        local flyPos = Vector3.new(cur.X, cur.Y + 3, cur.Z)
         local horizDist = Vector3.new(cur.X - root.Position.X, 0, cur.Z - root.Position.Z).Magnitude
-        if horizDist <= stopDist then
+        local dy = flyPos.Y - root.Position.Y
+        if horizDist <= stopDist and math.abs(dy) <= 6 then
             reason = "arrived"
             break
         end
 
-        -- Profil kecepatan: perlambat bertahap seperti RideGO agar berhenti presisi
+        -- Siapkan BodyVelocity/BodyGyro untuk terbang
+        if not flyBv or flyBv.Parent ~= root then
+            if flyBv then flyBv:Destroy() end
+            if flyBg then flyBg:Destroy() end
+            flyBv = Instance.new("BodyVelocity")
+            flyBv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+            flyBv.Velocity = Vector3.zero
+            flyBv.Parent = root
+            flyBg = Instance.new("BodyGyro")
+            flyBg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+            flyBg.P = 9e4
+            flyBg.CFrame = root.CFrame
+            flyBg.Parent = root
+        end
+        hum.PlatformStand = true
+
+        -- Profil kecepatan: perlambat bertahap agar berhenti presisi di titik target
         local moveSpeed = state.courierSpeed
         if horizDist <= 16 then
             moveSpeed = math.clamp(horizDist * 1.1, 6, 12)
@@ -3921,29 +3937,26 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
         elseif horizDist <= 55 then
             moveSpeed = math.min(moveSpeed, 35)
         end
-        state.courierWalkSpeed = moveSpeed
-        hum.WalkSpeed = moveSpeed
-        hum:MoveTo(cur)
+
+        local toTarget = flyPos - root.Position
+        local dir = (toTarget.Magnitude > 0.1) and toTarget.Unit or Vector3.zero
+        flyBv.Velocity = dir * moveSpeed
+        local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+        if flatDir.Magnitude > 0.5 then
+            flyBg.CFrame = CFrame.lookAt(root.Position, root.Position + flatDir)
+        end
 
         if courierStatusLbl then
             courierStatusLbl.Text = (mode == "pickup_box")
-                and string.format("Status: Jalan ke Take Packages (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
-                or string.format("Status: Jalan antar paket (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+                and string.format("Status: Terbang ke Take Packages (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+                or string.format("Status: Terbang antar paket (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
         end
-
-        -- Anti nyangkut: loncat jika tidak bergerak
-        if (root.Position - lastProgressPos).Magnitude >= 1.5 then
-            lastProgressPos = root.Position
-            lastProgressAt = os.clock()
-        elseif os.clock() - lastProgressAt >= 1.4 then
-            hum.Jump = true
-            lastProgressPos = root.Position
-            lastProgressAt = os.clock()
-        end
-        task.wait(0.1)
+        RunService.Heartbeat:Wait()
     end
 
     state.courierWalkSpeed = nil
+    if flyBv then flyBv:Destroy() end
+    if flyBg then flyBg:Destroy() end
     if noclipConn then
         noclipConn:Disconnect()
     end
@@ -3956,7 +3969,9 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if hum and root then
-        hum:MoveTo(root.Position)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        hum.PlatformStand = false
     end
     state.isAutoMoving = false
     return reason
@@ -4056,7 +4071,7 @@ task.spawn(function()
                     local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
                     local stopDist = (mode == "deliver") and 3.0 or 4.0
 
-                    -- Teleport ke 200 studs sebelum target (jarak teleport lebih pendek), lalu jalan ke target
+                    -- Teleport ke 200 studs sebelum target (jarak teleport lebih pendek), lalu terbang ke target
                     if dist > COURIER_TELEPORT_MIN_DIST then
                         local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
                         local prePos = Vector3.new(
