@@ -16,11 +16,8 @@ local GAMES_BY_NAME = {
 }
 
 local function httpGet(url)
-    local sep = string.find(url, "?", 1, true) and "&" or "?"
-    local freshUrl = url .. sep .. "t=" .. tostring(os.time())
-
     local ok, body = pcall(function()
-        return game:HttpGet(freshUrl)
+        return game:HttpGet(url)
     end)
     if ok and type(body) == "string" and #body > 0 then
         return true, body
@@ -28,7 +25,7 @@ local function httpGet(url)
 
     local req = request or http_request or (syn and syn.request) or (http and http.request)
     if type(req) == "function" then
-        local okReq, res = pcall(req, { Url = freshUrl, Method = "GET" })
+        local okReq, res = pcall(req, { Url = url, Method = "GET" })
         if okReq and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
             return true, res.Body
         end
