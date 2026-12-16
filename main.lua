@@ -7,7 +7,12 @@ local BASE_URL = "https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/hea
 
 -- Daftar game berdasarkan PlaceId (tambahkan PlaceId game lain di sini)
 local GAMES_BY_PLACE_ID = {
-    -- [1234567890] = BASE_URL .. "drag_drive.lua",
+    [131378148336503] = BASE_URL .. "drag_drive.lua",
+}
+
+-- Daftar game berdasarkan GameId / UniverseId (mencakup semua sub-place)
+local GAMES_BY_GAME_ID = {
+    [7089588429] = BASE_URL .. "drag_drive.lua",
 }
 
 -- Fallback deteksi berdasarkan kata kunci nama game
@@ -38,6 +43,11 @@ local function resolveScriptUrl()
     local placeId = game.PlaceId
     if GAMES_BY_PLACE_ID[placeId] then
         return GAMES_BY_PLACE_ID[placeId]
+    end
+
+    local gameId = game.GameId
+    if GAMES_BY_GAME_ID[gameId] then
+        return GAMES_BY_GAME_ID[gameId]
     end
 
     local ok, info = pcall(function()
