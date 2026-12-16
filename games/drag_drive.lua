@@ -850,6 +850,16 @@ fakeNameBox.Parent = fakeNameCard
 addCorner(fakeNameBox, 6)
 addStroke(fakeNameBox, THEME.Border, 1, 0.2)
 
+fakeNameBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local txt = string.gsub(fakeNameBox.Text or "", "^%s*(.-)%s*$", "%1")
+    if txt ~= "" then
+        state.fakeName = txt
+        if state.fakeNameEnabled and applyFakeUsername then
+            pcall(applyFakeUsername, true)
+        end
+    end
+end)
+
 fakeNameBox.FocusLost:Connect(function()
     local txt = string.gsub(fakeNameBox.Text or "", "^%s*(.-)%s*$", "%1")
     if txt ~= "" then
@@ -4404,6 +4414,7 @@ end))
 
 -- Fake Username (Lokal Client-Side)
 local fakeNameOriginals = setmetatable({}, { __mode = "k" })
+local lastAppliedFakeName = nil
 
 local function replaceCaseInsensitive(str, target, repl)
     if not target or target == "" then return str end
@@ -4431,19 +4442,34 @@ local function spoofTextInstance(inst, enabled, fakeName)
     if type(cur) ~= "string" or cur == "" then return end
 
     if enabled then
-        local orig = fakeNameOriginals[inst] or cur
+        local orig = fakeNameOriginals[inst]
         local realName = LocalPlayer.Name
         local realDisp = LocalPlayer.DisplayName
-        local lowerOrig = string.lower(orig)
-        if string.find(lowerOrig, string.lower(realName), 1, true)
-            or (realDisp ~= "" and string.find(lowerOrig, string.lower(realDisp), 1, true)) then
-            fakeNameOriginals[inst] = orig
+        if orig then
             local updated = replaceCaseInsensitive(orig, realName, fakeName)
             if realDisp ~= "" and string.lower(realDisp) ~= string.lower(realName) then
                 updated = replaceCaseInsensitive(updated, realDisp, fakeName)
             end
             if inst.Text ~= updated then
                 inst.Text = updated
+            end
+        else
+            local lowerCur = string.lower(cur)
+            if string.find(lowerCur, string.lower(realName), 1, true)
+                or (realDisp ~= "" and string.find(lowerCur, string.lower(realDisp), 1, true)) then
+                fakeNameOriginals[inst] = cur
+                local updated = replaceCaseInsensitive(cur, realName, fakeName)
+                if realDisp ~= "" and string.lower(realDisp) ~= string.lower(realName) then
+                    updated = replaceCaseInsensitive(updated, realDisp, fakeName)
+                end
+                if inst.Text ~= updated then
+                    inst.Text = updated
+                end
+            elseif lastAppliedFakeName and lastAppliedFakeName ~= "" and string.find(lowerCur, string.lower(lastAppliedFakeName), 1, true) then
+                local updated = replaceCaseInsensitive(cur, lastAppliedFakeName, fakeName)
+                if inst.Text ~= updated then
+                    inst.Text = updated
+                end
             end
         end
     elseif fakeNameOriginals[inst] ~= nil then
@@ -4475,6 +4501,7 @@ applyFakeUsername = function(enabled)
             end
         end
     end
+    lastAppliedFakeName = enabled and fake or nil
 end
 
 do
