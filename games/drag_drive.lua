@@ -3835,8 +3835,8 @@ local function findNearbyCourierPrompt(originPos, maxDist)
     return bestPrompt
 end
 
-local COURIER_PRETELEPORT_DIST = 40
-local COURIER_TELEPORT_MIN_DIST = 45
+local COURIER_PRETELEPORT_DIST = 1000 -- teleport berhenti 1000 studs sebelum target, sisanya jalan kaki
+local COURIER_TELEPORT_MIN_DIST = 1050
 
 -- Jalan pelan ke target Courier (sama seperti RideGO pickup: setelah teleport 40 studs sebelum target)
 local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
@@ -3856,8 +3856,28 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
     local reason = "arrived"
     local lastProgressPos = nil
     local lastProgressAt = os.clock()
-    local deadline = os.clock() + 25
     state.isAutoMoving = true
+
+    -- Noclip selama jalan: tembus tembok/bangunan di jalur
+    local savedCollide = {}
+    local noclipConn = RunService.Stepped:Connect(function()
+        local c = LocalPlayer.Character
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if savedCollide[p] == nil then
+                    savedCollide[p] = p.CanCollide
+                end
+                p.CanCollide = false
+            end
+        end
+    end)
+    local startChar = LocalPlayer.Character
+    local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
+    local startTarget = currentTarget()
+    local startDist = startRoot and Vector3.new(startTarget.X - startRoot.Position.X, 0, startTarget.Z - startRoot.Position.Z).Magnitude or 0
+    -- Batas waktu menyesuaikan jarak (jalan jauh butuh lebih lama)
+    local deadline = os.clock() + math.max(25, startDist / math.max(10, state.courierSpeed * 0.5) + 15)
 
     while state.running and state.autoCourier and os.clock() < deadline do
         local char = LocalPlayer.Character
@@ -3924,6 +3944,14 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
     end
 
     state.courierWalkSpeed = nil
+    if noclipConn then
+        noclipConn:Disconnect()
+    end
+    for part, was in pairs(savedCollide) do
+        if part and part.Parent then
+            part.CanCollide = was
+        end
+    end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -4028,7 +4056,7 @@ task.spawn(function()
                     local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
                     local stopDist = (mode == "deliver") and 3.0 or 4.0
 
-                    -- Sama seperti RideGO pickup: teleport ke 40 studs sebelum target, lalu jalan pelan
+                    -- Teleport ke 1000 studs sebelum target (jarak teleport lebih pendek), lalu jalan ke target
                     if dist > COURIER_TELEPORT_MIN_DIST then
                         local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
                         local prePos = Vector3.new(
@@ -4038,8 +4066,8 @@ task.spawn(function()
                         )
                         if courierStatusLbl then
                             courierStatusLbl.Text = (mode == "pickup_box")
-                                and "Status: Teleport ke 40 studs sebelum Take Packages..."
-                                or "Status: Teleport ke 40 studs sebelum tujuan paket..."
+                                and "Status: Teleport ke 1000 studs sebelum Take Packages..."
+                                or "Status: Teleport ke 1000 studs sebelum tujuan paket..."
                         end
                         teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
                         task.wait(0.25)
