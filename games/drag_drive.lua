@@ -44,8 +44,12 @@ local state = {
     baristaAutoTeleport = true,
     baristaNoclipWalk = false,
     baristaWalkSpeed = 16,
+    autoCourier = false,
+    courierSpeed = 80,
     isBaristaWalking = false,
     baristaTasksDone = 0,
+    autoCourier = false,
+    courierSpeed = 80,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -705,12 +709,90 @@ local function createSlider(parent, titleText, minVal, maxVal, defaultVal, onCha
     }
 end
 
+local function createDropdownGroup(parent, titleText, subText, defaultExpanded)
+    local wrapper = Instance.new("Frame")
+    wrapper.Size = UDim2.new(1, -6, 0, 0)
+    wrapper.AutomaticSize = Enum.AutomaticSize.Y
+    wrapper.BackgroundTransparency = 1
+    wrapper.Parent = parent
+
+    local wrapLayout = Instance.new("UIListLayout")
+    wrapLayout.Padding = UDim.new(0, 8)
+    wrapLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    wrapLayout.Parent = wrapper
+
+    local headerBtn = Instance.new("TextButton")
+    headerBtn.Size = UDim2.new(1, 0, 0, 52)
+    headerBtn.BackgroundColor3 = THEME.CardInner
+    headerBtn.Text = ""
+    headerBtn.AutoButtonColor = false
+    headerBtn.BorderSizePixel = 0
+    headerBtn.LayoutOrder = 1
+    headerBtn.Parent = wrapper
+    addCorner(headerBtn, 10)
+    addStroke(headerBtn, THEME.Accent, 1, 0.35)
+
+    local arrowLbl = makeLabel(headerBtn, {
+        Text = defaultExpanded and "v" or ">",
+        TextColor3 = THEME.Accent,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        XAlign = Enum.TextXAlignment.Center,
+        Size = UDim2.new(0, 28, 1, 0),
+        Position = UDim2.new(1, -36, 0, 0),
+    })
+
+    makeLabel(headerBtn, {
+        Text = titleText,
+        TextColor3 = THEME.Text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        Size = UDim2.new(1, -56, 0, 20),
+        Position = UDim2.new(0, 14, 0, 7),
+    })
+
+    makeLabel(headerBtn, {
+        Text = subText,
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        Size = UDim2.new(1, -56, 0, 16),
+        Position = UDim2.new(0, 14, 0, 28),
+    })
+
+    local body = Instance.new("Frame")
+    body.Size = UDim2.new(1, 0, 0, 0)
+    body.AutomaticSize = Enum.AutomaticSize.Y
+    body.BackgroundTransparency = 1
+    body.Visible = (defaultExpanded == true)
+    body.LayoutOrder = 2
+    body.Parent = wrapper
+
+    local bodyLayout = Instance.new("UIListLayout")
+    bodyLayout.Padding = UDim.new(0, 8)
+    bodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    bodyLayout.Parent = body
+
+    local expanded = (defaultExpanded == true)
+    headerBtn.MouseButton1Click:Connect(function()
+        expanded = not expanded
+        body.Visible = expanded
+        arrowLbl.Text = expanded and "v" or ">"
+    end)
+
+    table.insert(searchableCards, { Card = wrapper, Key = string.lower(titleText .. " " .. subText) })
+
+    return {
+        Wrapper = wrapper,
+        Body = body,
+    }
+end
+
 local controls = {}
 
 -- Build Pages
 local mainPage = createTab("Main", "H", "Main Dashboard", "Character enhancements, noclip, walkspeed & player utilities.")
-local farmPage = createTab("Farm", "F", "RideGO Auto Farm", "Auto select RideGO job, go online, accept, pickup & drop-off.")
-local baristaPage = createTab("Barista", "B", "Barista Auto Farm", "Auto pilih team Barista, jalan ke stasiun Cafe, brew, serve, restock & clean meja.")
+local farmPage = createTab("Farm", "F", "Jobs Auto Farm", "Pilih job GoRide, Barista, atau Courier dalam grup dropdown.")
 local vehiclePage = createTab("Vehicle", "V", "Vehicle Manager", "Auto spawn motor, despawn & quick vehicle controls for DDS.")
 local settingsPage = createTab("Settings", "S", "Settings", "UI keybinds, status & script management.")
 
@@ -735,24 +817,25 @@ controls.flySpeed = createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed,
     state.flySpeed = v
 end)
 
--- Farm (RideGO) Page Controls
+-- Farm Page: Grup Dropdown Jobs (GoRide, Barista, Courier)
+local goRideGroup = createDropdownGroup(farmPage, "GoRide (RideGO)", "Auto select RideGO job, go online, pickup & drop-off", true)
 local rideStatusLbl
-controls.autoRideGo = createToggle(farmPage, "Auto RideGO (Full 1-7 Otomatis)", "Pilih job, Go Online, spawn/naik motor, Accept, Pickup, Dropoff & Anti-Void", false, function(v)
+controls.autoRideGo = createToggle(goRideGroup.Body, "Auto RideGO (Full 1-7 Otomatis)", "Pilih job, Go Online, spawn/naik motor, Accept, Pickup, Dropoff & Anti-Void", false, function(v)
     state.autoRideGo = v
     if rideStatusLbl then
         rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
     end
 end)
 
-controls.autoBridge = createToggle(farmPage, "Anti-Jurang & Teleport Alas (Mode Manual)", "Untuk nyetir manual / jalan kaki: teleport ke alas depan saat kosong/terbang", false, function(v)
+controls.autoBridge = createToggle(goRideGroup.Body, "Anti-Jurang & Teleport Alas (Mode Manual)", "Untuk nyetir manual / jalan kaki: teleport ke alas depan saat kosong/terbang", false, function(v)
     state.autoBridge = v
 end)
 
-controls.rideSpeed = createSlider(farmPage, "Kecepatan RideGO (Studs/s)", 15, 200, state.rideSpeed, function(v)
+controls.rideSpeed = createSlider(goRideGroup.Body, "Kecepatan RideGO (Studs/s)", 15, 200, state.rideSpeed, function(v)
     state.rideSpeed = v
 end)
 
-local rideActionCard = createCard(farmPage, 78, "RideGO Job Team6 Done")
+local rideActionCard = createCard(goRideGroup.Body, 78, "RideGO Job Team6 Done")
 local selectJobBtn = Instance.new("TextButton")
 selectJobBtn.Size = UDim2.new(0.5, -18, 0, 32)
 selectJobBtn.Position = UDim2.new(0, 14, 0, 10)
@@ -786,36 +869,37 @@ rideStatusLbl = makeLabel(rideActionCard, {
     Position = UDim2.new(0, 14, 0, 50),
 })
 
--- Barista Page Controls
+-- Barista Dropdown Group (di dalam Farm)
+local baristaGroup = createDropdownGroup(farmPage, "Barista (Cafe)", "Auto pilih team Barista, ke Cafe, brew, serve, restock & clean meja", false)
 local baristaStatusLbl, baristaStatsLbl
-controls.autoBarista = createToggle(baristaPage, "Auto Barista (Full Otomatis + Gerak)", "Pilih team, ke Cafe, Start Shift, Brew, Serve, Restock & Clean meja", false, function(v)
+controls.autoBarista = createToggle(baristaGroup.Body, "Auto Barista (Full Otomatis + Gerak)", "Pilih team, ke Cafe, Start Shift, Brew, Serve, Restock & Clean meja", false, function(v)
     state.autoBarista = v
     if baristaStatusLbl then
         baristaStatusLbl.Text = v and "Status: Memulai Auto Barista..." or "Status: Auto Barista berhenti"
     end
 end)
 
-controls.baristaCleanTables = createToggle(baristaPage, "Auto Clean Meja Kotor", "Otomatis jalan ke Table 1-8 yang kotor dan bersihkan", true, function(v)
+controls.baristaCleanTables = createToggle(baristaGroup.Body, "Auto Clean Meja Kotor", "Otomatis jalan ke Table 1-8 yang kotor dan bersihkan", true, function(v)
     state.baristaCleanTables = v
 end)
 
-controls.baristaRestock = createToggle(baristaPage, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse saat stok habis", true, function(v)
+controls.baristaRestock = createToggle(baristaGroup.Body, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse saat stok habis", true, function(v)
     state.baristaRestock = v
 end)
 
-controls.baristaNoclipWalk = createToggle(baristaPage, "Noclip Saat Jalan (Opsional Anti Nyangkut)", "Aktifkan hanya jika tersangkut (default mati demi keamanan anti-cheat)", false, function(v)
+controls.baristaNoclipWalk = createToggle(baristaGroup.Body, "Noclip Saat Jalan (Opsional Anti Nyangkut)", "Aktifkan hanya jika tersangkut (default mati demi keamanan anti-cheat)", false, function(v)
     state.baristaNoclipWalk = v
 end)
 
-controls.baristaAutoTeleport = createToggle(baristaPage, "Auto Teleport Halus ke Cafe (Jika Jauh)", "Teleport bertahap & halus ke Cafe jika jarak > 220 studs sebelum ambil job", true, function(v)
+controls.baristaAutoTeleport = createToggle(baristaGroup.Body, "Auto Teleport Halus ke Cafe (Jika Jauh)", "Teleport bertahap & halus ke Cafe jika jarak > 220 studs sebelum ambil job", true, function(v)
     state.baristaAutoTeleport = v
 end)
 
-controls.baristaWalkSpeed = createSlider(baristaPage, "Kecepatan Jalan Barista (WalkSpeed)", 16, 50, state.baristaWalkSpeed, function(v)
+controls.baristaWalkSpeed = createSlider(baristaGroup.Body, "Kecepatan Jalan Barista (WalkSpeed)", 16, 50, state.baristaWalkSpeed, function(v)
     state.baristaWalkSpeed = v
 end)
 
-local baristaActionCard = createCard(baristaPage, 96, "Barista Team5 Cafe Shift Teleport")
+local baristaActionCard = createCard(baristaGroup.Body, 96, "Barista Team5 Cafe Shift Teleport")
 local function makeBaristaBtn(text, posScale, offsetX, bg, fg)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(0.33, -12, 0, 30)
@@ -851,6 +935,42 @@ baristaStatsLbl = makeLabel(baristaActionCard, {
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
     Position = UDim2.new(0, 14, 0, 68),
+})
+
+-- Courier Dropdown Group (di dalam Farm)
+local courierGroup = createDropdownGroup(farmPage, "Courier (Paket)", "Auto pilih team Courier, ambil paket & antar ke tujuan", false)
+local courierStatusLbl
+controls.autoCourier = createToggle(courierGroup.Body, "Auto Courier (Tanpa Kendaraan)", "Pilih team Courier, teleport ke Take Packages & antar paket ke tujuan", false, function(v)
+    state.autoCourier = v
+    if courierStatusLbl then
+        courierStatusLbl.Text = v and "Status: Memulai Auto Courier..." or "Status: Auto Courier berhenti"
+    end
+end)
+
+controls.courierSpeed = createSlider(courierGroup.Body, "Kecepatan Courier (Studs/s)", 15, 200, state.courierSpeed, function(v)
+    state.courierSpeed = v
+end)
+
+local courierActionCard = createCard(courierGroup.Body, 78, "Courier Job Paket Antar")
+local selectCourierBtn = Instance.new("TextButton")
+selectCourierBtn.Size = UDim2.new(1, -28, 0, 32)
+selectCourierBtn.Position = UDim2.new(0, 14, 0, 10)
+selectCourierBtn.BackgroundColor3 = THEME.AccentDark
+selectCourierBtn.Text = "Pilih Job Courier"
+selectCourierBtn.TextColor3 = THEME.Accent
+selectCourierBtn.Font = Enum.Font.GothamBold
+selectCourierBtn.TextSize = 12
+selectCourierBtn.Parent = courierActionCard
+addCorner(selectCourierBtn, 8)
+addStroke(selectCourierBtn, THEME.Accent, 1, 0.3)
+
+courierStatusLbl = makeLabel(courierActionCard, {
+    Text = "Status: Siap (Aktifkan Auto Courier untuk mulai)",
+    TextColor3 = THEME.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 50),
 })
 
 -- Vehicle Page Controls
@@ -1048,6 +1168,7 @@ local CONFIG_KEYS = {
     "autoRideGo", "autoBridge", "rideSpeed",
     "autoBarista", "baristaCleanTables", "baristaRestock",
     "baristaAutoTeleport", "baristaNoclipWalk", "baristaWalkSpeed",
+    "autoCourier", "courierSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
     "antiAfk", "autoRejoin", "privateServerCode",
 }
@@ -1065,6 +1186,8 @@ local DEFAULT_CONFIG = {
     baristaAutoTeleport = true,
     baristaNoclipWalk = false,
     baristaWalkSpeed = 16,
+    autoCourier = false,
+    courierSpeed = 80,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -1252,6 +1375,7 @@ local function cleanup()
     state.autoSpawn = false
     state.autoRideGo = false
     state.autoBarista = false
+    state.autoCourier = false
     state.isBaristaWalking = false
     state.noclip = false
     state.fly = false
@@ -3538,6 +3662,538 @@ task.spawn(function()
     end
 end)
 
+-- =========================================================================
+-- Auto Courier (Job Paket)
+-- =========================================================================
+local function isOnCourierTeam()
+    local team = LocalPlayer.Team
+    return team ~= nil and string.find(string.lower(team.Name), "courier") ~= nil
+end
+
+local function selectCourierJob()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return false end
+    local teamChanger = pGui:FindFirstChild("TeamChanger")
+    local sections = teamChanger and teamChanger:FindFirstChild("Sections")
+    local scroll = sections and sections:FindFirstChild("ScrollingFrame")
+    if scroll then
+        for _, child in ipairs(scroll:GetChildren()) do
+            local ln = string.lower(child.Name)
+            local lt = (child:IsA("TextButton") and string.lower(child.Text or "")) or ""
+            local lbl = child:FindFirstChildWhichIsA("TextLabel", true)
+            local ll = (lbl and string.lower(lbl.Text or "")) or ""
+            if ln:find("courier", 1, true) or lt:find("courier", 1, true) or ll:find("courier", 1, true) then
+                clickGuiButton(child)
+                return true
+            end
+        end
+    end
+    for _, desc in ipairs(pGui:GetDescendants()) do
+        if desc:IsA("GuiButton") and desc.Parent and not desc:IsDescendantOf(screenGui) then
+            local ln = string.lower(desc.Name)
+            local lt = (desc:IsA("TextButton") and string.lower(desc.Text or "")) or ""
+            local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
+            local ll = (lbl and string.lower(lbl.Text or "")) or ""
+            if ln:find("courier", 1, true) or lt:find("courier", 1, true) or ll:find("courier", 1, true) then
+                clickGuiButton(desc)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+selectCourierBtn.MouseButton1Click:Connect(function()
+    if selectCourierJob() then
+        if courierStatusLbl then
+            courierStatusLbl.Text = "Status: Memilih job Courier..."
+        end
+    elseif courierStatusLbl then
+        courierStatusLbl.Text = "Status: Tombol team Courier tidak ditemukan"
+    end
+end)
+
+local delivSysFolder = ReplicatedStorage:FindFirstChild("Delivery System")
+local delivSettings = delivSysFolder and delivSysFolder:FindFirstChild("Settings")
+local delivServiceEvent = delivSettings and delivSettings:FindFirstChild("ServiceEvent")
+
+local function getCourierBoxTool()
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local equipped = char and char:FindFirstChild("Box")
+    if equipped and equipped:IsA("Tool") then
+        return equipped, true
+    end
+    local inBp = bp and bp:FindFirstChild("Box")
+    if inBp and inBp:IsA("Tool") then
+        return inBp, false
+    end
+    return nil, false
+end
+
+local function findCourierBeamTarget(char)
+    for _, container in ipairs({ char, workspace }) do
+        if container then
+            for _, inst in ipairs(container:GetDescendants()) do
+                if inst:IsA("Beam") and inst.Enabled and string.find(string.lower(inst.Name), "indicateur", 1, true) then
+                    for _, att in ipairs({ inst.Attachment1, inst.Attachment0 }) do
+                        if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
+                            return att.WorldPosition, att
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function findNearestCourierPoint(originPos)
+    local jobPoint = workspace:FindFirstChild("Job_Point")
+    if not jobPoint then return nil, nil end
+    local bestPos, bestPart, bestDist = nil, nil, math.huge
+    for _, child in ipairs(jobPoint:GetChildren()) do
+        if string.find(string.lower(child.Name), "courier_point", 1, true) then
+            local part = child:FindFirstChild("Part") or child:FindFirstChildWhichIsA("BasePart", true)
+            if part and part:IsA("BasePart") then
+                local d = (part.Position - originPos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPos = part.Position
+                    bestPart = part
+                end
+            end
+        end
+    end
+    return bestPos, bestPart
+end
+
+local function findCourierTargetPos(originPos)
+    local char = LocalPlayer.Character
+    local beamPos, beamObj = findCourierBeamTarget(char)
+    if beamPos then
+        return beamPos, beamObj, "deliver"
+    end
+
+    local missions = workspace:FindFirstChild("ActiveMissions")
+    if missions then
+        for _, child in ipairs(missions:GetDescendants()) do
+            if (child:IsA("BasePart") or child:IsA("Attachment")) and string.find(string.lower(child.Name), "courier") then
+                local pos = child:IsA("Attachment") and child.WorldPosition or child.Position
+                return pos, child, "deliver"
+            end
+        end
+    end
+
+    local boxTool = getCourierBoxTool()
+    if boxTool then
+        -- Box sudah dipegang tapi beam tujuan belum ketemu: coba titik Workspace.LOCATION_POINT*.Courier
+        for _, child in ipairs(workspace:GetChildren()) do
+            if string.find(string.lower(child.Name), "location_point", 1, true) then
+                local cp = child:FindFirstChild("Courier")
+                if cp and cp:IsA("BasePart") then
+                    return cp.Position, cp, "deliver"
+                end
+            end
+        end
+        return nil, nil, "idle"
+    end
+    if originPos then
+        local ptPos, ptPart = findNearestCourierPoint(originPos)
+        if ptPos then
+            return ptPos, ptPart, "pickup_box"
+        end
+    end
+
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ProximityPrompt") and inst.Enabled then
+            local full = string.lower(inst:GetFullName())
+            local act = string.lower(inst.ActionText or "")
+            local objTxt = string.lower(inst.ObjectText or "")
+            if full:find("courier", 1, true) or full:find("parcel", 1, true) or full:find("delivery", 1, true) or full:find("paket", 1, true)
+                or act:find("take package", 1, true) or act:find("package", 1, true) or objTxt:find("start job", 1, true) then
+                local p = inst.Parent
+                local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
+                if pos then
+                    return pos, inst, "prompt"
+                end
+            end
+        end
+    end
+    return nil, nil, "idle"
+end
+
+local function findAnyPromptNear(originPos, maxDist)
+    local best, bestD = nil, maxDist or 15
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ProximityPrompt") and inst.Enabled then
+            local p = inst.Parent
+            local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
+            if pos and (pos - originPos).Magnitude <= bestD then
+                bestD = (pos - originPos).Magnitude
+                best = inst
+            end
+        end
+    end
+    return best
+end
+
+local function findNearbyCourierPrompt(originPos, maxDist)
+    local bestPrompt, bestD = nil, maxDist or 22
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ProximityPrompt") and inst.Enabled then
+            local p = inst.Parent
+            local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
+            if pos then
+                local d = (pos - originPos).Magnitude
+                if d <= bestD then
+                    local full = string.lower(inst:GetFullName())
+                    local act = string.lower(inst.ActionText or "")
+                    local objTxt = string.lower(inst.ObjectText or "")
+                    if full:find("courier", 1, true) or full:find("delivery", 1, true) or full:find("job_point", 1, true)
+                        or act:find("take", 1, true) or act:find("package", 1, true) or act:find("deliver", 1, true)
+                        or objTxt:find("start job", 1, true) or objTxt:find("courier", 1, true) then
+                        bestD = d
+                        bestPrompt = inst
+                    end
+                end
+            end
+        end
+    end
+    return bestPrompt
+end
+
+local COURIER_PRETELEPORT_DIST = 100 -- teleport berhenti 100 studs sebelum target, sisanya terbang
+local COURIER_TELEPORT_MIN_DIST = 110
+
+-- Terbang (noclip) ke target Courier setelah teleport
+local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
+    local function currentTarget()
+        if targetObj and targetObj.Parent then
+            if targetObj:IsA("Attachment") then
+                return targetObj.WorldPosition
+            elseif targetObj:IsA("BasePart") then
+                return targetObj.Position
+            elseif targetObj:IsA("ProximityPrompt") then
+                return getBaristaPromptPosition(targetObj) or targetPos
+            end
+        end
+        return targetPos
+    end
+
+    local reason = "arrived"
+    state.isAutoMoving = true
+
+    -- Noclip selama jalan: tembus tembok/bangunan di jalur
+    local savedCollide = {}
+    local noclipConn = RunService.Stepped:Connect(function()
+        local c = LocalPlayer.Character
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if savedCollide[p] == nil then
+                    savedCollide[p] = p.CanCollide
+                end
+                p.CanCollide = false
+            end
+        end
+    end)
+    local flyBv, flyBg = nil, nil
+    local startChar = LocalPlayer.Character
+    local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
+    local startTarget = currentTarget()
+    local startDist = startRoot and Vector3.new(startTarget.X - startRoot.Position.X, 0, startTarget.Z - startRoot.Position.Z).Magnitude or 0
+    -- Batas waktu menyesuaikan jarak (terbang jauh butuh lebih lama)
+    local deadline = os.clock() + math.max(25, startDist / math.max(10, state.courierSpeed * 0.5) + 15)
+
+    while state.running and state.autoCourier and os.clock() < deadline do
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then
+            reason = "dead"
+            break
+        end
+
+        if mode == "pickup_box" then
+            if findCourierBeamTarget(char) or getCourierBoxTool() then
+                reason = "phase_changed"
+                break
+            end
+        elseif mode == "deliver" then
+            if not findCourierBeamTarget(char) and not getCourierBoxTool() then
+                reason = "phase_changed"
+                break
+            end
+            local boxTool, isEquipped = getCourierBoxTool()
+            if boxTool and not isEquipped then
+                pcall(function() hum:EquipTool(boxTool) end)
+            end
+        end
+
+        local cur = currentTarget()
+        local flyPos = Vector3.new(cur.X, cur.Y + 3, cur.Z)
+        local horizDist = Vector3.new(cur.X - root.Position.X, 0, cur.Z - root.Position.Z).Magnitude
+        local dy = flyPos.Y - root.Position.Y
+        if horizDist <= stopDist and math.abs(dy) <= 6 then
+            reason = "arrived"
+            break
+        end
+
+        -- Siapkan BodyVelocity/BodyGyro untuk terbang
+        if not flyBv or flyBv.Parent ~= root then
+            if flyBv then flyBv:Destroy() end
+            if flyBg then flyBg:Destroy() end
+            flyBv = Instance.new("BodyVelocity")
+            flyBv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+            flyBv.Velocity = Vector3.zero
+            flyBv.Parent = root
+            flyBg = Instance.new("BodyGyro")
+            flyBg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+            flyBg.P = 9e4
+            flyBg.CFrame = root.CFrame
+            flyBg.Parent = root
+        end
+        hum.PlatformStand = true
+
+        -- Profil kecepatan: perlambat bertahap agar berhenti presisi di titik target
+        local moveSpeed = state.courierSpeed
+        if horizDist <= 16 then
+            moveSpeed = math.clamp(horizDist * 1.1, 6, 12)
+        elseif horizDist <= 30 then
+            moveSpeed = math.min(moveSpeed, 18)
+        elseif horizDist <= 55 then
+            moveSpeed = math.min(moveSpeed, 35)
+        end
+
+        local toTarget = flyPos - root.Position
+        local dir = (toTarget.Magnitude > 0.1) and toTarget.Unit or Vector3.zero
+        flyBv.Velocity = dir * moveSpeed
+        local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+        if flatDir.Magnitude > 0.5 then
+            flyBg.CFrame = CFrame.lookAt(root.Position, root.Position + flatDir)
+        end
+
+        if courierStatusLbl then
+            courierStatusLbl.Text = (mode == "pickup_box")
+                and string.format("Status: 2. Terbang ke titik ambil box (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+                or string.format("Status: 3. Antar ke tujuan (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+        end
+        RunService.Heartbeat:Wait()
+    end
+
+    if flyBv then flyBv:Destroy() end
+    if flyBg then flyBg:Destroy() end
+    if noclipConn then
+        noclipConn:Disconnect()
+    end
+    for part, was in pairs(savedCollide) do
+        if part and part.Parent then
+            part.CanCollide = was
+        end
+    end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if hum and root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        hum.PlatformStand = false
+    end
+    state.isAutoMoving = false
+    return reason
+end
+
+local function teleportFootSafeToXZ(char, hum, root, destPos, facePos, groundParams)
+    if not char or not hum or not root or not root.Parent then return false end
+    if hum.SeatPart then
+        hum.Sit = false
+        task.wait(0.15)
+    end
+    root.Anchored = true
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+
+    local lookDir = facePos and Vector3.new(facePos.X - destPos.X, 0, facePos.Z - destPos.Z) or Vector3.new(0, 0, -1)
+    local flatLook = (lookDir.Magnitude > 0.05) and lookDir.Unit or Vector3.new(0, 0, -1)
+
+    for _ = 1, 3 do
+        local streamDone = false
+        task.spawn(function()
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(destPos)
+            end)
+            streamDone = true
+        end)
+        local streamDeadline = os.clock() + 0.5
+        while state.running and not streamDone and os.clock() < streamDeadline do
+            task.wait(0.05)
+        end
+        local hit = findGroundAt(destPos, destPos.Y, groundParams, 35, 140)
+        if hit then
+            local landY = hit.Position.Y + 3.2
+            root.CFrame = CFrame.lookAt(Vector3.new(destPos.X, landY, destPos.Z), Vector3.new(destPos.X, landY, destPos.Z) + flatLook)
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.Anchored = false
+            return true
+        end
+        task.wait(0.15)
+    end
+
+    local fallbackY = destPos.Y + 3.5
+    root.CFrame = CFrame.lookAt(Vector3.new(destPos.X, fallbackY, destPos.Z), Vector3.new(destPos.X, fallbackY, destPos.Z) + flatLook)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.Anchored = false
+    return false
+end
+
+task.spawn(function()
+    local lastCourierJobAt = 0
+    local lastCourierChar = LocalPlayer.Character
+    while state.running do
+        if state.autoCourier then
+            local okCourier, errCourier = pcall(function()
+                local curChar = LocalPlayer.Character
+                local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+                local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
+                if curChar ~= lastCourierChar or not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                    lastCourierChar = curChar
+                    state.isAutoMoving = false
+                    if not curChar or not curHum or not curRoot or curHum.Health <= 0 then
+                        if courierStatusLbl then
+                            courierStatusLbl.Text = "Status: Karakter mati/reset! Menunggu respawn..."
+                        end
+                        return
+                    end
+                    task.wait(0.6)
+                end
+
+                if not isOnCourierTeam() then
+                    if os.clock() - lastCourierJobAt >= 1.5 then
+                        lastCourierJobAt = os.clock()
+                        if courierStatusLbl then
+                            courierStatusLbl.Text = "Status: Memilih team Courier..."
+                        end
+                        selectCourierJob()
+                    end
+                    task.wait(0.6)
+                    return
+                end
+
+                if curHum.SeatPart then
+                    curHum.Sit = false
+                    task.wait(0.15)
+                end
+
+                -- FLOW COURIER:
+                -- 1. Pergi ke Courier -> teleport 100 studs sebelum titik ambil box (hanya saat ambil box)
+                -- 2. Terbang ke titik -> Start Job (tekan tombol F / prompt)
+                -- 3. Box sudah dipegang? Tidak -> ambil box | Ya -> antar ke tujuan
+                -- 4. Setelah antar -> ulangi dari awal
+                local hasBox = getCourierBoxTool() ~= nil
+                local targetPos, targetObj, mode = findCourierTargetPos(curRoot.Position)
+
+                if not targetPos then
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = hasBox
+                            and "Status: Box dipegang, menunggu tujuan antar muncul..."
+                            or "Status: Standby Courier, menunggu titik ambil job..."
+                    end
+                    return
+                end
+
+                local isDeliver = (mode == "deliver")
+                if isDeliver then
+                    local boxTool, isEquipped = getCourierBoxTool()
+                    if boxTool and not isEquipped then
+                        pcall(function() curHum:EquipTool(boxTool) end)
+                    end
+                end
+
+                local groundParams = buildGroundParams(nil, curChar)
+                local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
+                local stopDist = isDeliver and 3.0 or 4.0
+
+                -- Step 1: teleport 100 studs sebelum titik ambil box (hanya saat ambil box, antar tujuan tanpa teleport)
+                if (not isDeliver) and dist > COURIER_TELEPORT_MIN_DIST then
+                    local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
+                    local prePos = Vector3.new(
+                        targetPos.X - dirToTarget.X * COURIER_PRETELEPORT_DIST,
+                        targetPos.Y,
+                        targetPos.Z - dirToTarget.Z * COURIER_PRETELEPORT_DIST
+                    )
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = "Status: 1. Teleport ke 100 studs sebelum titik ambil box..."
+                    end
+                    teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
+                    task.wait(0.25)
+                end
+
+                -- Step 2: terbang ke titik
+                if dist > stopDist then
+                    walkCourierToTarget(targetPos, targetObj, mode, stopDist)
+                end
+
+                -- Step 2/3: tekan tombol F (prompt) di titik: Start Job / ambil box / serahkan paket
+                local prompt = nil
+                if targetObj and targetObj.Parent then
+                    prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                end
+                if (not prompt or not prompt.Enabled) then
+                    prompt = findNearbyCourierPrompt(curRoot.Position, 24)
+                end
+                if (not prompt or not prompt.Enabled) and not isDeliver then
+                    prompt = findAnyPromptNear(curRoot.Position, 15)
+                end
+
+                if prompt and prompt.Enabled then
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = string.format("Status: %s Menekan [%s] %s...",
+                            isDeliver and "3." or "2.",
+                            tostring(prompt.KeyboardKeyCode.Name),
+                            tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
+                    end
+                    triggerBaristaPrompt(prompt)
+                elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") then
+                    local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
+                    if cd and type(fireclickdetector) == "function" then
+                        pcall(fireclickdetector, cd)
+                    end
+                    if type(firetouchinterest) == "function" then
+                        pcall(firetouchinterest, curRoot, targetObj, 0)
+                        task.wait(0.05)
+                        pcall(firetouchinterest, curRoot, targetObj, 1)
+                    end
+                end
+
+                -- Cek: box sudah dipegang? (belum -> loop berikutnya ambil box lagi)
+                if not isDeliver then
+                    local waitBoxEnd = os.clock() + 2.5
+                    while state.running and state.autoCourier and os.clock() < waitBoxEnd and not getCourierBoxTool() do
+                        task.wait(0.15)
+                    end
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = getCourierBoxTool()
+                            and "Status: Box sudah dipegang! Lanjut antar ke tujuan..."
+                            or "Status: Box belum dipegang, ambil box lagi..."
+                    end
+                else
+                    task.wait(0.35)
+                end
+            end)
+            if not okCourier then
+                state.isAutoMoving = false
+                if courierStatusLbl then
+                    courierStatusLbl.Text = "Error Courier: " .. tostring(errCourier)
+                end
+            end
+        else
+            state.isAutoMoving = false
+        end
+        task.wait(0.3)
+    end
+end)
+
 local rejoining = false
 local teleportFailed = false
 track(TeleportService.TeleportInitFailed:Connect(function()
@@ -3557,6 +4213,7 @@ local function tryRejoinServer()
         return
     end
     rejoining = true
+    pcall(saveConfig)
 
     local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
     if type(qot) == "function" and not env.NtoyScriptQueued then
@@ -3649,6 +4306,85 @@ end))
 
 applyAntiAfk(state.antiAfk)
 pcall(loadConfig, true)
+
+-- Auto klik PLAY (Home -> Join Game & Teams -> Play) saat Auto Rejoin aktif & fitur tersimpan menyala
+local function isGuiChainVisible(inst)
+    local cur = inst
+    while cur and cur ~= game do
+        if cur:IsA("ScreenGui") then
+            if not cur.Enabled then return false end
+            break
+        elseif cur:IsA("GuiObject") then
+            if not cur.Visible then return false end
+        end
+        cur = cur.Parent
+    end
+    return true
+end
+
+local function findVisibleMenuPlayButton()
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pGui then return nil end
+    for _, sg in ipairs(pGui:GetChildren()) do
+        if sg ~= screenGui and sg:IsA("ScreenGui") and sg.Enabled then
+            for _, desc in ipairs(sg:GetDescendants()) do
+                if desc:IsA("GuiButton") and isGuiChainVisible(desc) and desc.AbsoluteSize.X >= 80 and desc.AbsoluteSize.Y >= 25 then
+                    local txt = ""
+                    if desc:IsA("TextButton") and type(desc.Text) == "string" and desc.Text ~= "" then
+                        txt = desc.Text
+                    else
+                        local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
+                        if lbl and type(lbl.Text) == "string" then
+                            txt = lbl.Text
+                        end
+                    end
+                    local up = string.upper(txt)
+                    if up:find("PLAY", 1, true) and not up:find("LOW DEVICE", 1, true) and not up:find("DISPLAY", 1, true) and not up:find("PLAYER", 1, true) then
+                        return desc
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    if not (state.running and state.autoRejoin and (state.autoRideGo or state.autoBarista or state.autoCourier or state.autoSpawn or env.NtoyScriptJustRejoined)) then
+        return
+    end
+    local deadline = os.clock() + 25
+    local noPlayCount = 0
+    while state.running and state.autoRejoin and os.clock() < deadline do
+        if state.autoRideGo and not isOnRideGoTeam() then
+            pcall(selectRideGoJob)
+        elseif state.autoCourier and not isOnCourierTeam() then
+            pcall(selectCourierJob)
+        end
+        local playBtn = findVisibleMenuPlayButton()
+        if playBtn then
+            noPlayCount = 0
+            fireButtonSignals(playBtn, true)
+            task.wait(0.6)
+        else
+            noPlayCount = noPlayCount + 1
+            if LocalPlayer.Team ~= nil and noPlayCount >= 3 then
+                break
+            end
+            task.wait(0.4)
+        end
+    end
+    -- Pastikan tidak ada sisa BlurEffect menu yang tertinggal
+    for _, svc in ipairs({ game:GetService("Lighting"), workspace.CurrentCamera }) do
+        if svc then
+            for _, eff in ipairs(svc:GetChildren()) do
+                if eff:IsA("BlurEffect") and eff.Enabled then
+                    eff.Enabled = false
+                end
+            end
+        end
+    end
+end)
 
 switchTab("Main")
 
