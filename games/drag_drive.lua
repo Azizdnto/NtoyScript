@@ -48,6 +48,8 @@ local state = {
     courierSpeed = 80,
     isBaristaWalking = false,
     baristaTasksDone = 0,
+    autoCourier = false,
+    courierSpeed = 80,
     walkSpeed = 16,
     jumpPower = 50,
     noclip = false,
@@ -1374,7 +1376,6 @@ local function cleanup()
     state.autoRideGo = false
     state.autoBarista = false
     state.autoCourier = false
-    state.courierWalkSpeed = nil
     state.isBaristaWalking = false
     state.noclip = false
     state.fly = false
@@ -1449,7 +1450,7 @@ track(RunService.RenderStepped:Connect(function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
-        local targetWalkSpeed = (state.autoCourier and state.courierWalkSpeed) or (state.autoBarista and state.baristaWalkSpeed) or state.walkSpeed
+        local targetWalkSpeed = state.autoBarista and state.baristaWalkSpeed or state.walkSpeed
         if hum.WalkSpeed ~= targetWalkSpeed then
             hum.WalkSpeed = targetWalkSpeed
         end
@@ -3785,7 +3786,11 @@ local function findCourierTargetPos(originPos)
     end
 
     local boxTool = getCourierBoxTool()
-    if not boxTool and originPos then
+    if boxTool then
+        -- Box sudah dipegang tapi tujuan belum muncul: tunggu, jangan cari prompt lain
+        return nil, nil, "idle"
+    end
+    if originPos then
         local ptPos, ptPart = findNearestCourierPoint(originPos)
         if ptPos then
             return ptPos, ptPart, "pickup_box"
@@ -3835,8 +3840,8 @@ local function findNearbyCourierPrompt(originPos, maxDist)
     return bestPrompt
 end
 
-local COURIER_PRETELEPORT_DIST = 200 -- teleport berhenti 200 studs sebelum target, sisanya jalan kaki
-local COURIER_TELEPORT_MIN_DIST = 250
+local COURIER_PRETELEPORT_DIST = 100 -- teleport berhenti 100 studs sebelum target, sisanya terbang
+local COURIER_TELEPORT_MIN_DIST = 110
 
 -- Terbang (noclip) ke target Courier setelah teleport
 local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
@@ -3954,7 +3959,6 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
         RunService.Heartbeat:Wait()
     end
 
-    state.courierWalkSpeed = nil
     if flyBv then flyBv:Destroy() end
     if flyBg then flyBg:Destroy() end
     if noclipConn then
@@ -4058,61 +4062,93 @@ task.spawn(function()
                     task.wait(0.15)
                 end
 
+                -- FLOW COURIER:
+                -- 1. Pergi ke Courier -> teleport 100 studs sebelum titik ambil job
+                -- 2. Terbang ke titik -> Start Job (tekan tombol F / prompt)
+                -- 3. Box sudah dipegang? Tidak -> ambil box | Ya -> antar ke tujuan
+                -- 4. Setelah antar -> ulangi dari awal
+                local hasBox = getCourierBoxTool() ~= nil
                 local targetPos, targetObj, mode = findCourierTargetPos(curRoot.Position)
-                if targetPos then
-                    if mode == "deliver" then
-                        local boxTool, isEquipped = getCourierBoxTool()
-                        if boxTool and not isEquipped then
-                            pcall(function() curHum:EquipTool(boxTool) end)
-                        end
-                    end
 
-                    local groundParams = buildGroundParams(nil, curChar)
-                    local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
-                    local stopDist = (mode == "deliver") and 3.0 or 4.0
+                if not targetPos then
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = hasBox
+                            and "Status: Box dipegang, menunggu tujuan antar muncul..."
+                            or "Status: Standby Courier, menunggu titik ambil job..."
+                    end
+                    return
+                end
 
-                    -- Teleport ke 200 studs sebelum target (jarak teleport lebih pendek), lalu terbang ke target
-                    if dist > COURIER_TELEPORT_MIN_DIST then
-                        local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
-                        local prePos = Vector3.new(
-                            targetPos.X - dirToTarget.X * COURIER_PRETELEPORT_DIST,
-                            targetPos.Y,
-                            targetPos.Z - dirToTarget.Z * COURIER_PRETELEPORT_DIST
-                        )
-                        if courierStatusLbl then
-                            courierStatusLbl.Text = (mode == "pickup_box")
-                                and "Status: Teleport ke 200 studs sebelum Take Packages..."
-                                or "Status: Teleport ke 200 studs sebelum tujuan paket..."
-                        end
-                        teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
-                        task.wait(0.25)
+                local isDeliver = (mode == "deliver")
+                if isDeliver then
+                    local boxTool, isEquipped = getCourierBoxTool()
+                    if boxTool and not isEquipped then
+                        pcall(function() curHum:EquipTool(boxTool) end)
                     end
+                end
 
-                    if dist > stopDist then
-                        walkCourierToTarget(targetPos, targetObj, mode, stopDist)
-                    end
+                local groundParams = buildGroundParams(nil, curChar)
+                local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
+                local stopDist = isDeliver and 3.0 or 4.0
 
-                    local prompt = nil
-                    if targetObj and targetObj.Parent then
-                        prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                -- Step 1: teleport 100 studs sebelum target (titik ambil job / tujuan antar)
+                if dist > COURIER_TELEPORT_MIN_DIST then
+                    local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
+                    local prePos = Vector3.new(
+                        targetPos.X - dirToTarget.X * COURIER_PRETELEPORT_DIST,
+                        targetPos.Y,
+                        targetPos.Z - dirToTarget.Z * COURIER_PRETELEPORT_DIST
+                    )
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = isDeliver
+                            and "Status: 3. Teleport ke 100 studs sebelum tujuan antar..."
+                            or "Status: 1. Teleport ke 100 studs sebelum titik ambil job..."
                     end
-                    if (not prompt or not prompt.Enabled) then
-                        prompt = findNearbyCourierPrompt(curRoot.Position, 24)
-                    end
+                    teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
+                    task.wait(0.25)
+                end
 
-                    if prompt and prompt.Enabled then
-                        if courierStatusLbl then
-                            courierStatusLbl.Text = string.format("Status: Menekan [%s] %s...", tostring(prompt.KeyboardKeyCode.Name), tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
-                        end
-                        triggerBaristaPrompt(prompt)
-                    elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
-                        pcall(firetouchinterest, curRoot, targetObj, 0)
-                        task.wait(0.05)
-                        pcall(firetouchinterest, curRoot, targetObj, 1)
+                -- Step 2: terbang ke titik
+                if dist > stopDist then
+                    walkCourierToTarget(targetPos, targetObj, mode, stopDist)
+                end
+
+                -- Step 2/3: tekan tombol F (prompt) di titik: Start Job / ambil box / serahkan paket
+                local prompt = nil
+                if targetObj and targetObj.Parent then
+                    prompt = targetObj:IsA("ProximityPrompt") and targetObj or targetObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                end
+                if (not prompt or not prompt.Enabled) then
+                    prompt = findNearbyCourierPrompt(curRoot.Position, 24)
+                end
+
+                if prompt and prompt.Enabled then
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = string.format("Status: %s Menekan [%s] %s...",
+                            isDeliver and "3." or "2.",
+                            tostring(prompt.KeyboardKeyCode.Name),
+                            tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
                     end
+                    triggerBaristaPrompt(prompt)
+                elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
+                    pcall(firetouchinterest, curRoot, targetObj, 0)
+                    task.wait(0.05)
+                    pcall(firetouchinterest, curRoot, targetObj, 1)
+                end
+
+                -- Cek: box sudah dipegang? (belum -> loop berikutnya ambil box lagi)
+                if not isDeliver then
+                    local waitBoxEnd = os.clock() + 2.5
+                    while state.running and state.autoCourier and os.clock() < waitBoxEnd and not getCourierBoxTool() do
+                        task.wait(0.15)
+                    end
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = getCourierBoxTool()
+                            and "Status: Box sudah dipegang! Lanjut antar ke tujuan..."
+                            or "Status: Box belum dipegang, ambil box lagi..."
+                    end
+                else
                     task.wait(0.35)
-                elseif courierStatusLbl then
-                    courierStatusLbl.Text = "Status: Standby Courier, menunggu titik paket..."
                 end
             end)
             if not okCourier then
