@@ -3787,7 +3787,15 @@ local function findCourierTargetPos(originPos)
 
     local boxTool = getCourierBoxTool()
     if boxTool then
-        -- Box sudah dipegang tapi tujuan belum muncul: tunggu, jangan cari prompt lain
+        -- Box sudah dipegang tapi beam tujuan belum ketemu: coba titik Workspace.LOCATION_POINT*.Courier
+        for _, child in ipairs(workspace:GetChildren()) do
+            if string.find(string.lower(child.Name), "location_point", 1, true) then
+                local cp = child:FindFirstChild("Courier")
+                if cp and cp:IsA("BasePart") then
+                    return cp.Position, cp, "deliver"
+                end
+            end
+        end
         return nil, nil, "idle"
     end
     if originPos then
@@ -3813,6 +3821,21 @@ local function findCourierTargetPos(originPos)
         end
     end
     return nil, nil, "idle"
+end
+
+local function findAnyPromptNear(originPos, maxDist)
+    local best, bestD = nil, maxDist or 15
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ProximityPrompt") and inst.Enabled then
+            local p = inst.Parent
+            local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
+            if pos and (pos - originPos).Magnitude <= bestD then
+                bestD = (pos - originPos).Magnitude
+                best = inst
+            end
+        end
+    end
+    return best
 end
 
 local function findNearbyCourierPrompt(originPos, maxDist)
@@ -3953,8 +3976,8 @@ local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
 
         if courierStatusLbl then
             courierStatusLbl.Text = (mode == "pickup_box")
-                and string.format("Status: Terbang ke Take Packages (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
-                or string.format("Status: Terbang antar paket (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+                and string.format("Status: 2. Terbang ke titik ambil box (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
+                or string.format("Status: 3. Antar ke tujuan (%d studs | %d sp)", math.floor(horizDist), math.floor(moveSpeed))
         end
         RunService.Heartbeat:Wait()
     end
@@ -4063,7 +4086,7 @@ task.spawn(function()
                 end
 
                 -- FLOW COURIER:
-                -- 1. Pergi ke Courier -> teleport 100 studs sebelum titik ambil job
+                -- 1. Pergi ke Courier -> teleport 100 studs sebelum titik ambil box (hanya saat ambil box)
                 -- 2. Terbang ke titik -> Start Job (tekan tombol F / prompt)
                 -- 3. Box sudah dipegang? Tidak -> ambil box | Ya -> antar ke tujuan
                 -- 4. Setelah antar -> ulangi dari awal
@@ -4091,8 +4114,8 @@ task.spawn(function()
                 local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
                 local stopDist = isDeliver and 3.0 or 4.0
 
-                -- Step 1: teleport 100 studs sebelum target (titik ambil job / tujuan antar)
-                if dist > COURIER_TELEPORT_MIN_DIST then
+                -- Step 1: teleport 100 studs sebelum titik ambil box (hanya saat ambil box, antar tujuan tanpa teleport)
+                if (not isDeliver) and dist > COURIER_TELEPORT_MIN_DIST then
                     local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
                     local prePos = Vector3.new(
                         targetPos.X - dirToTarget.X * COURIER_PRETELEPORT_DIST,
@@ -4100,9 +4123,7 @@ task.spawn(function()
                         targetPos.Z - dirToTarget.Z * COURIER_PRETELEPORT_DIST
                     )
                     if courierStatusLbl then
-                        courierStatusLbl.Text = isDeliver
-                            and "Status: 3. Teleport ke 100 studs sebelum tujuan antar..."
-                            or "Status: 1. Teleport ke 100 studs sebelum titik ambil job..."
+                        courierStatusLbl.Text = "Status: 1. Teleport ke 100 studs sebelum titik ambil box..."
                     end
                     teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
                     task.wait(0.25)
@@ -4121,6 +4142,9 @@ task.spawn(function()
                 if (not prompt or not prompt.Enabled) then
                     prompt = findNearbyCourierPrompt(curRoot.Position, 24)
                 end
+                if (not prompt or not prompt.Enabled) and not isDeliver then
+                    prompt = findAnyPromptNear(curRoot.Position, 15)
+                end
 
                 if prompt and prompt.Enabled then
                     if courierStatusLbl then
@@ -4130,10 +4154,16 @@ task.spawn(function()
                             tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
                     end
                     triggerBaristaPrompt(prompt)
-                elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") and type(firetouchinterest) == "function" then
-                    pcall(firetouchinterest, curRoot, targetObj, 0)
-                    task.wait(0.05)
-                    pcall(firetouchinterest, curRoot, targetObj, 1)
+                elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") then
+                    local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
+                    if cd and type(fireclickdetector) == "function" then
+                        pcall(fireclickdetector, cd)
+                    end
+                    if type(firetouchinterest) == "function" then
+                        pcall(firetouchinterest, curRoot, targetObj, 0)
+                        task.wait(0.05)
+                        pcall(firetouchinterest, curRoot, targetObj, 1)
+                    end
                 end
 
                 -- Cek: box sudah dipegang? (belum -> loop berikutnya ambil box lagi)
