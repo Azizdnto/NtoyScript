@@ -4561,20 +4561,62 @@ task.spawn(function()
                         courierStatusLbl.Text = "Status: Memegang Box, menunggu titik tujuan..."
                     end
                 else
-                    -- Belum pegang Box -> terbang langsung ke titik ambil box (tanpa teleport besar), lalu tekan F
+                    -- Belum pegang Box -> dekati rak Start Job / Take Packages, diam sebentar, lalu tahan F tanpa terbang ulang
                     local ptPos, ptPart = findNearestCourierPoint(curRoot.Position)
                     if not ptPos then
                         ptPos, ptPart = findCourierTargetPos(curRoot.Position)
                     end
                     if ptPos then
-                        flyCourierToPosition(ptPos, 6, "Terbang ke Start Job / Take Packages")
+                        local distToPt = Vector3.new(ptPos.X - curRoot.Position.X, 0, ptPos.Z - curRoot.Position.Z).Magnitude
+                        if distToPt > 10 then
+                            flyCourierToPosition(ptPos, 4, "Terbang ke Start Job / Take Packages")
+                        end
+
                         local prompt = (ptPart and ptPart.Parent and (ptPart:IsA("ProximityPrompt") and ptPart or ptPart:FindFirstChildWhichIsA("ProximityPrompt", true)))
                             or findAnyNearbyPrompt(curRoot.Position, 24)
+                        local promptPos = ptPos
+                        if prompt and prompt.Parent then
+                            local pPar = prompt.Parent
+                            if pPar:IsA("BasePart") then
+                                promptPos = pPar.Position
+                            elseif pPar:IsA("Attachment") then
+                                promptPos = pPar.WorldPosition
+                            end
+                        end
+
+                        -- Jalan pelan hingga <= 5 studs dari prompt lalu berhenti diam agar tombol F tidak kedap-kedip
+                        local dPrompt = Vector3.new(promptPos.X - curRoot.Position.X, 0, promptPos.Z - curRoot.Position.Z).Magnitude
+                        if dPrompt > 5 then
+                            curHum:MoveTo(promptPos)
+                            local walkEnd = os.clock() + 1.8
+                            while state.running and state.autoCourier and curHum.Health > 0 and os.clock() < walkEnd do
+                                if Vector3.new(promptPos.X - curRoot.Position.X, 0, promptPos.Z - curRoot.Position.Z).Magnitude <= 5 then
+                                    break
+                                end
+                                task.wait(0.08)
+                            end
+                        end
+                        curHum:MoveTo(curRoot.Position)
+                        curRoot.AssemblyLinearVelocity = Vector3.zero
+                        task.wait(0.15)
+
+                        prompt = prompt or findAnyNearbyPrompt(curRoot.Position, 20)
                         if prompt and prompt.Enabled then
                             if courierStatusLbl then
                                 courierStatusLbl.Text = string.format("Status: Menekan [%s] Start Job / Take Packages...", tostring(prompt.KeyboardKeyCode.Name))
                             end
-                            triggerBaristaPrompt(prompt)
+                            local hold = math.max(0, prompt.HoldDuration or 0)
+                            pcall(function() prompt:InputHoldBegin() end)
+                            task.wait(hold + 0.45)
+                            pcall(function() prompt:InputHoldEnd() end)
+                            -- Tunggu server memberi Box hingga 1.2 detik sebelum mencoba lagi
+                            local waitBoxEnd = os.clock() + 1.2
+                            while state.running and state.autoCourier and os.clock() < waitBoxEnd do
+                                if getCourierBoxTool() or findCourierBeamTarget(curChar) then
+                                    break
+                                end
+                                task.wait(0.1)
+                            end
                         else
                             local pGui = LocalPlayer:FindFirstChild("PlayerGui")
                             local ppGui = pGui and pGui:FindFirstChild("ProximityPrompts")
@@ -4582,8 +4624,8 @@ task.spawn(function()
                             if ppBtn and ppBtn.Visible then
                                 clickGuiButton(ppBtn)
                             end
+                            task.wait(0.35)
                         end
-                        task.wait(0.35)
                     elseif courierStatusLbl then
                         courierStatusLbl.Text = "Status: Standby Courier, mencari titik job..."
                     end
