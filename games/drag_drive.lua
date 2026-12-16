@@ -4047,6 +4047,104 @@ local function teleportFootSafeToXZ(char, hum, root, destPos, facePos, groundPar
     return false
 end
 
+-- Turun di lantai pas depan prompt, hadap ke prompt, lalu tekan F
+local function landAndPressCourierPrompt(prompt, isDeliver)
+    local char, hum, root = getBaristaCharParts()
+    local promptPos = getBaristaPromptPosition(prompt)
+    if not char or not hum or not root or not promptPos or hum.Health <= 0 then
+        return false
+    end
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { char }
+    rayParams.RespectCanCollide = true
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.FilterDescendantsInstances = { char }
+    overlapParams.RespectCanCollide = true
+
+    local owner = prompt:FindFirstAncestorWhichIsA("BasePart")
+    local standHeight = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y * 0.5)
+    local maxReach = math.max(2.5, prompt.MaxActivationDistance - 0.75)
+    local spot, bestScore = nil, math.huge
+
+    for _, radius in ipairs({ 2.5, 3, 3.5, 4.5, 5.5 }) do
+        for i = 0, 23 do
+            local angle = i / 24 * math.pi * 2
+            local xz = promptPos + Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius
+            local ground = workspace:Raycast(xz + Vector3.new(0, 1, 0), Vector3.new(0, -15, 0), rayParams)
+            if ground and ground.Normal.Y > 0.7 then
+                local stand = ground.Position + Vector3.new(0, standHeight, 0)
+                local body = workspace:GetPartBoundsInBox(
+                    CFrame.new(ground.Position + Vector3.new(0, 2.9, 0)), Vector3.new(1.8, 4.6, 1.8), overlapParams)
+                if (stand - promptPos).Magnitude <= maxReach and #body == 0 then
+                    local eye = stand + Vector3.new(0, 1.5, 0)
+                    local los = workspace:Raycast(eye, promptPos - eye, rayParams)
+                    if not los or los.Instance == owner or (los.Position - promptPos).Magnitude <= 1.5 then
+                        -- utamakan lantai paling rendah (bukan papan rak), lalu jarak ~3 studs
+                        local score = ground.Position.Y * 10 + math.abs(radius - 3)
+                        if score < bestScore then
+                            bestScore, spot = score, stand
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if spot then
+        root.Anchored = true
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = CFrame.lookAt(spot, Vector3.new(promptPos.X, spot.Y, promptPos.Z))
+        task.wait(0.35)
+        root.Anchored = false
+    else
+        warn("[NtoyScript Courier] Tidak nemu titik berdiri di depan prompt: " .. prompt:GetFullName())
+    end
+    hum.PlatformStand = false
+    hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+
+    local cam = workspace.CurrentCamera
+    if cam then
+        local back = root.CFrame.LookVector * -8 + Vector3.new(0, 3.5, 0)
+        cam.CFrame = CFrame.lookAt(root.Position + back, promptPos)
+    end
+    task.wait(0.3)
+
+    local function succeeded()
+        if not prompt.Parent or not prompt.Enabled then return true end
+        local hasBox = getCourierBoxTool() ~= nil
+        if isDeliver then return not hasBox end
+        return hasBox
+    end
+
+    for attempt = 1, 3 do
+        if not state.running or not state.autoCourier then return false end
+        if courierStatusLbl then
+            courierStatusLbl.Text = string.format("Status: %s Di depan titik, tekan [%s] (%d/3)...",
+                isDeliver and "3." or "2.", prompt.KeyboardKeyCode.Name, attempt)
+        end
+        local code = prompt.KeyboardKeyCode.Value
+        if attempt > 1 and type(keypress) == "function" and type(keyrelease) == "function"
+            and code >= 97 and code <= 122 then
+            -- fallback: tekan tombol keyboard beneran (KeyCode a-z -> virtual key A-Z)
+            pcall(keypress, code - 32)
+            task.wait(prompt.HoldDuration + 0.3)
+            pcall(keyrelease, code - 32)
+        else
+            triggerBaristaPrompt(prompt)
+        end
+        local waitEnd = os.clock() + 1.2
+        while os.clock() < waitEnd do
+            if succeeded() then return true end
+            task.wait(0.1)
+        end
+    end
+    return false
+end
+
 task.spawn(function()
     local lastCourierJobAt = 0
     local lastCourierChar = LocalPlayer.Character
@@ -4131,7 +4229,10 @@ task.spawn(function()
 
                 -- Step 2: terbang ke titik
                 if dist > stopDist then
-                    walkCourierToTarget(targetPos, targetObj, mode, stopDist)
+                    local flyReason = walkCourierToTarget(targetPos, targetObj, mode, stopDist)
+                    if flyReason ~= "arrived" or not state.autoCourier then
+                        return
+                    end
                 end
 
                 -- Step 2/3: tekan tombol F (prompt) di titik: Start Job / ambil box / serahkan paket
@@ -4144,16 +4245,15 @@ task.spawn(function()
                 end
                 if (not prompt or not prompt.Enabled) and not isDeliver then
                     prompt = findAnyPromptNear(curRoot.Position, 15)
+                elseif (not prompt or not prompt.Enabled) and isDeliver then
+                    local nearPrompt = findAnyPromptNear(curRoot.Position, 10)
+                    if nearPrompt and nearPrompt.KeyboardKeyCode == Enum.KeyCode.F then
+                        prompt = nearPrompt
+                    end
                 end
 
                 if prompt and prompt.Enabled then
-                    if courierStatusLbl then
-                        courierStatusLbl.Text = string.format("Status: %s Menekan [%s] %s...",
-                            isDeliver and "3." or "2.",
-                            tostring(prompt.KeyboardKeyCode.Name),
-                            tostring(prompt.ActionText ~= "" and prompt.ActionText or "Start Job"))
-                    end
-                    triggerBaristaPrompt(prompt)
+                    landAndPressCourierPrompt(prompt, isDeliver)
                 elseif targetObj and targetObj.Parent and targetObj:IsA("BasePart") then
                     local cd = targetObj:FindFirstChildWhichIsA("ClickDetector", true)
                     if cd and type(fireclickdetector) == "function" then
