@@ -3881,18 +3881,20 @@ local function getCourierBoxTool()
 end
 
 local function findCourierBeamTarget(char)
+    if not char then return nil, nil end
     local fallbackPos, fallbackAtt = nil, nil
     for _, container in ipairs({ char, workspace }) do
         if container then
             for _, inst in ipairs(container:GetDescendants()) do
                 if inst:IsA("Beam") and inst.Enabled then
-                    local isInd = string.find(string.lower(inst.Name), "indicateur", 1, true) ~= nil
                     local a0, a1 = inst.Attachment0, inst.Attachment1
-                    local charHas0 = char and a0 and a0:IsDescendantOf(char)
-                    local charHas1 = char and a1 and a1:IsDescendantOf(char)
-                    if isInd or charHas0 or charHas1 then
+                    local charHas0 = a0 and a0:IsDescendantOf(char)
+                    local charHas1 = a1 and a1:IsDescendantOf(char)
+                    -- Hanya ambil Beam yang benar-benar terpasang ke karakter kita (bukan milik player lain)
+                    if inst:IsDescendantOf(char) or charHas0 or charHas1 then
+                        local isInd = string.find(string.lower(inst.Name), "indicateur", 1, true) ~= nil
                         for _, att in ipairs({ a1, a0 }) do
-                            if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char))
+                            if att and att:IsA("Attachment") and not att:IsDescendantOf(char)
                                 and not string.find(string.lower(att.Name), "ridego", 1, true) then
                                 if isInd then
                                     return att.WorldPosition, att
@@ -4577,6 +4579,7 @@ task.spawn(function()
                             end
                             task.wait(0.15)
                         end
+                        curHum:MoveTo(curRoot.Position)
                     elseif courierStatusLbl then
                         courierStatusLbl.Text = "Status: Memegang Box, menunggu rute ijo berikutnya..."
                     end
