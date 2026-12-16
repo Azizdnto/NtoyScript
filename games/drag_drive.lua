@@ -4251,7 +4251,7 @@ local function tryRejoinServer()
         env.NtoyScriptQueued = true
         local savedCode = string.gsub(tostring(state.privateServerCode or ""), '"', '\\"')
         local payload = string.format(
-            'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s"; getgenv().NtoyScriptJustRejoined=true end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua"))()',
+            'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode="%s"; getgenv().NtoyScriptJustRejoined=true end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua?t="..tostring(os.time())))()',
             savedCode
         )
         pcall(qot, payload)
