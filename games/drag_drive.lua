@@ -58,6 +58,8 @@ local state = {
     antiAfk = true,
     autoRejoin = false,
     privateServerCode = env.NtoyScriptPSCode or "",
+    fakeNameEnabled = false,
+    fakeName = "NtoyPlayer",
 }
 
 local connections = {}
@@ -376,7 +378,7 @@ onlineDot.BorderSizePixel = 0
 onlineDot.Parent = profileCard
 addCorner(onlineDot, 4)
 
-makeLabel(profileCard, {
+local profileNameLbl = makeLabel(profileCard, {
     Text = LocalPlayer.Name,
     Font = Enum.Font.GothamBold,
     TextSize = 12,
@@ -817,6 +819,49 @@ controls.flySpeed = createSlider(mainPage, "Fly Speed", 20, 200, state.flySpeed,
     state.flySpeed = v
 end)
 
+local applyFakeUsername
+controls.fakeNameEnabled = createToggle(mainPage, "Fake Username (Lokal)", "Palsukan tampilan username di UI & kepala karakter secara lokal", false, function(v)
+    state.fakeNameEnabled = v
+    if applyFakeUsername then
+        pcall(applyFakeUsername, v)
+    end
+end)
+
+local fakeNameCard = createCard(mainPage, 66, "Fake Username Nama Palsu Lokal")
+makeLabel(fakeNameCard, {
+    Text = "Username Palsu (Lokal)",
+    Font = Enum.Font.GothamSemibold,
+    TextSize = 12,
+    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.new(0, 14, 0, 8),
+})
+
+local fakeNameBox = Instance.new("TextBox")
+fakeNameBox.Size = UDim2.new(1, -28, 0, 28)
+fakeNameBox.Position = UDim2.new(0, 14, 0, 30)
+fakeNameBox.BackgroundColor3 = THEME.Input
+fakeNameBox.Text = state.fakeName
+fakeNameBox.PlaceholderText = "NtoyPlayer"
+fakeNameBox.TextColor3 = THEME.Accent
+fakeNameBox.Font = Enum.Font.GothamSemibold
+fakeNameBox.TextSize = 12
+fakeNameBox.ClearTextOnFocus = false
+fakeNameBox.Parent = fakeNameCard
+addCorner(fakeNameBox, 6)
+addStroke(fakeNameBox, THEME.Border, 1, 0.2)
+
+fakeNameBox.FocusLost:Connect(function()
+    local txt = string.gsub(fakeNameBox.Text or "", "^%s*(.-)%s*$", "%1")
+    if txt ~= "" then
+        state.fakeName = txt
+    else
+        fakeNameBox.Text = state.fakeName
+    end
+    if state.fakeNameEnabled and applyFakeUsername then
+        pcall(applyFakeUsername, true)
+    end
+end)
+
 -- Farm Page: Grup Dropdown Jobs (GoRide, Barista, Courier)
 local goRideGroup = createDropdownGroup(farmPage, "GoRide (RideGO)", "Auto select RideGO job, go online, pickup & drop-off", true)
 local rideStatusLbl
@@ -1171,6 +1216,7 @@ local CONFIG_KEYS = {
     "autoCourier", "courierSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
     "antiAfk", "autoRejoin", "privateServerCode",
+    "fakeNameEnabled", "fakeName",
 }
 
 local DEFAULT_CONFIG = {
@@ -1196,6 +1242,8 @@ local DEFAULT_CONFIG = {
     antiAfk = true,
     autoRejoin = false,
     privateServerCode = "",
+    fakeNameEnabled = false,
+    fakeName = "NtoyPlayer",
 }
 
 local cfgCard = createCard(settingsPage, 92, "Save Load Reset Config Settings")
@@ -1267,6 +1315,14 @@ local function applyConfigTable(tbl)
                 env.NtoyScriptPSCode = state.privateServerCode
                 if psBox and psBox.Parent then
                     psBox.Text = state.privateServerCode
+                end
+            elseif k == "fakeName" then
+                state.fakeName = tostring(v)
+                if fakeNameBox and fakeNameBox.Parent then
+                    fakeNameBox.Text = state.fakeName
+                end
+                if state.fakeNameEnabled and applyFakeUsername then
+                    pcall(applyFakeUsername, true)
                 end
             elseif controls[k] and type(controls[k].Set) == "function" then
                 controls[k].Set(v)
@@ -1380,6 +1436,10 @@ local function cleanup()
     state.noclip = false
     state.fly = false
     state.antiAfk = false
+    state.fakeNameEnabled = false
+    if applyFakeUsername then
+        pcall(applyFakeUsername, false)
+    end
     if applyAntiAfk then
         pcall(applyAntiAfk, false)
     end
@@ -4341,6 +4401,106 @@ track(LocalPlayer.Idled:Connect(function()
         end
     end
 end))
+
+-- Fake Username (Lokal Client-Side)
+local fakeNameOriginals = setmetatable({}, { __mode = "k" })
+
+local function replaceCaseInsensitive(str, target, repl)
+    if not target or target == "" then return str end
+    local lowerStr = string.lower(str)
+    local lowerTarget = string.lower(target)
+    local out = {}
+    local idx = 1
+    while true do
+        local s, e = string.find(lowerStr, lowerTarget, idx, true)
+        if not s then
+            table.insert(out, string.sub(str, idx))
+            break
+        end
+        table.insert(out, string.sub(str, idx, s - 1))
+        table.insert(out, repl)
+        idx = e + 1
+    end
+    return table.concat(out)
+end
+
+local function spoofTextInstance(inst, enabled, fakeName)
+    if not inst or inst == fakeNameBox then return end
+    if not (inst:IsA("TextLabel") or inst:IsA("TextButton")) then return end
+    local cur = inst.Text
+    if type(cur) ~= "string" or cur == "" then return end
+
+    if enabled then
+        local orig = fakeNameOriginals[inst] or cur
+        local realName = LocalPlayer.Name
+        local realDisp = LocalPlayer.DisplayName
+        local lowerOrig = string.lower(orig)
+        if string.find(lowerOrig, string.lower(realName), 1, true)
+            or (realDisp ~= "" and string.find(lowerOrig, string.lower(realDisp), 1, true)) then
+            fakeNameOriginals[inst] = orig
+            local updated = replaceCaseInsensitive(orig, realName, fakeName)
+            if realDisp ~= "" and string.lower(realDisp) ~= string.lower(realName) then
+                updated = replaceCaseInsensitive(updated, realDisp, fakeName)
+            end
+            if inst.Text ~= updated then
+                inst.Text = updated
+            end
+        end
+    elseif fakeNameOriginals[inst] ~= nil then
+        inst.Text = fakeNameOriginals[inst]
+        fakeNameOriginals[inst] = nil
+    end
+end
+
+applyFakeUsername = function(enabled)
+    local fake = (state.fakeName and state.fakeName ~= "") and state.fakeName or "NtoyPlayer"
+    if profileNameLbl and profileNameLbl.Parent then
+        profileNameLbl.Text = enabled and fake or LocalPlayer.Name
+    end
+
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.DisplayName = enabled and fake or LocalPlayer.DisplayName
+    end
+
+    local roots = { LocalPlayer:FindFirstChild("PlayerGui"), workspace }
+    pcall(function() table.insert(roots, CoreGui) end)
+    for _, rootContainer in ipairs(roots) do
+        if rootContainer then
+            for _, desc in ipairs(rootContainer:GetDescendants()) do
+                if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+                    spoofTextInstance(desc, enabled, fake)
+                end
+            end
+        end
+    end
+end
+
+do
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui then
+        track(pGui.DescendantAdded:Connect(function(desc)
+            if state.running and state.fakeNameEnabled and (desc:IsA("TextLabel") or desc:IsA("TextButton")) then
+                task.defer(function()
+                    if state.running and state.fakeNameEnabled then
+                        local fake = (state.fakeName and state.fakeName ~= "") and state.fakeName or "NtoyPlayer"
+                        spoofTextInstance(desc, true, fake)
+                    end
+                end)
+            end
+        end))
+    end
+    track(LocalPlayer.CharacterAdded:Connect(function(newChar)
+        if state.running and state.fakeNameEnabled then
+            local hum = newChar:WaitForChild("Humanoid", 5)
+            if hum and state.fakeNameEnabled then
+                local fake = (state.fakeName and state.fakeName ~= "") and state.fakeName or "NtoyPlayer"
+                hum.DisplayName = fake
+            end
+        end
+    end))
+end
 
 applyAntiAfk(state.antiAfk)
 pcall(loadConfig, true)
