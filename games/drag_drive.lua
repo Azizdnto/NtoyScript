@@ -1643,7 +1643,8 @@ local function ensureRideGoOnline(app)
     local homePage = pagesFolder and pagesFolder:FindFirstChild("HomePage")
     local goSlider = homePage and homePage:FindFirstChild("GoSlider")
     local lbl = goSlider and goSlider:FindFirstChild("Label")
-    if lbl and string.find(string.upper(lbl.Text), "SLIDE TO GO ONLINE") then
+    local upTxt = lbl and string.upper(lbl.Text or "") or ""
+    if (upTxt:find("SLIDE TO GO ONLINE", 1, true) or upTxt:find("GESER UNTUK ONLINE", 1, true)) and not upTxt:find("OFFLINE", 1, true) then
         if os.clock() - lastOnlineAt >= 1.2 then
             lastOnlineAt = os.clock()
             if rideStatusLbl then
@@ -2224,9 +2225,9 @@ local function getMissionPhase(app, guideTarget, seat)
         for _, inst in ipairs(app:GetDescendants()) do
             if inst:IsA("TextLabel") and inst.Visible and type(inst.Text) == "string" then
                 local lt = string.lower(inst.Text)
-                if lt:find("picking up") then
+                if lt:find("picking up") or lt:find("menjemput") then
                     return "pickup"
-                elseif lt:find("dropping off") then
+                elseif lt:find("dropping off") or lt:find("mengantar") or lt:find("menurunkan") then
                     sawDroppingOff = true
                 end
             end
