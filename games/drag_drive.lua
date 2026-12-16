@@ -2917,6 +2917,71 @@ if taxiEvent and taxiEvent:IsA("RemoteEvent") then
     end))
 end
 
+-- Deteksi notifikasi "Verifying your trip route..." -> otomatis respawn agar tidak macet
+do
+    local lastVerifyRespawnAt = 0
+    local VERIFY_KEYWORDS = {
+        "verifying your trip route", "memverifikasi rute", "verifikasi rute",
+        "verificando", "vérification", "überprüfen", "mengesahkan",
+    }
+    local function isVerifyRouteMessage(lt)
+        for _, kw in ipairs(VERIFY_KEYWORDS) do
+            if lt:find(kw, 1, true) then
+                return true
+            end
+        end
+        local hasVerify = lt:find("verify", 1, true) or lt:find("verif", 1, true) or lt:find("sah", 1, true)
+        local hasRoute = lt:find("route", 1, true) or lt:find("rute", 1, true) or lt:find("ruta", 1, true)
+            or lt:find("trajet", 1, true) or lt:find("laluan", 1, true) or lt:find("trip", 1, true)
+            or lt:find("perjalanan", 1, true)
+        return (hasVerify and hasRoute) == true
+    end
+
+    local function checkVerifyRouteText(txt)
+        if not (state.running and state.autoRideGo) then return end
+        if type(txt) ~= "string" or txt == "" then return end
+        local lt = string.lower(txt)
+        if isVerifyRouteMessage(lt) then
+            if os.clock() - lastVerifyRespawnAt < 3.0 then return end
+            lastVerifyRespawnAt = os.clock()
+            if rideStatusLbl then
+                rideStatusLbl.Text = "Status: Verify route muncul! Respawn karakter..."
+            end
+            print("[NtoyScript RideGO] Verify trip route terdeteksi -> Respawn karakter")
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                pcall(function()
+                    hum.Sit = false
+                    hum.Health = 0
+                end)
+            elseif char then
+                pcall(function()
+                    char:BreakJoints()
+                end)
+            end
+        end
+    end
+
+    local pGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if pGui then
+        track(pGui.DescendantAdded:Connect(function(desc)
+            if desc:IsA("TextLabel") and not desc:IsDescendantOf(screenGui) then
+                task.defer(function()
+                    if desc and desc.Parent then
+                        checkVerifyRouteText(desc.Text)
+                    end
+                end)
+                track(desc:GetPropertyChangedSignal("Text"):Connect(function()
+                    if desc and desc.Parent then
+                        checkVerifyRouteText(desc.Text)
+                    end
+                end))
+            end
+        end))
+    end
+end
+
 local function tryAcceptOrderOverlay(app)
     local orderOverlay = app and app:FindFirstChild("OrderOverlay")
     if not orderOverlay or not orderOverlay.Visible then
