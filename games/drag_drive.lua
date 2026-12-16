@@ -3881,20 +3881,32 @@ local function getCourierBoxTool()
 end
 
 local function findCourierBeamTarget(char)
+    local fallbackPos, fallbackAtt = nil, nil
     for _, container in ipairs({ char, workspace }) do
         if container then
             for _, inst in ipairs(container:GetDescendants()) do
-                if inst:IsA("Beam") and inst.Enabled and string.find(string.lower(inst.Name), "indicateur", 1, true) then
-                    for _, att in ipairs({ inst.Attachment1, inst.Attachment0 }) do
-                        if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char)) then
-                            return att.WorldPosition, att
+                if inst:IsA("Beam") and inst.Enabled then
+                    local isInd = string.find(string.lower(inst.Name), "indicateur", 1, true) ~= nil
+                    local a0, a1 = inst.Attachment0, inst.Attachment1
+                    local charHas0 = char and a0 and a0:IsDescendantOf(char)
+                    local charHas1 = char and a1 and a1:IsDescendantOf(char)
+                    if isInd or charHas0 or charHas1 then
+                        for _, att in ipairs({ a1, a0 }) do
+                            if att and att:IsA("Attachment") and (not char or not att:IsDescendantOf(char))
+                                and not string.find(string.lower(att.Name), "ridego", 1, true) then
+                                if isInd then
+                                    return att.WorldPosition, att
+                                elseif not fallbackPos then
+                                    fallbackPos, fallbackAtt = att.WorldPosition, att
+                                end
+                            end
                         end
                     end
                 end
             end
         end
     end
-    return nil, nil
+    return fallbackPos, fallbackAtt
 end
 
 local function findNearestCourierPoint(originPos)
@@ -4516,8 +4528,8 @@ task.spawn(function()
                 local boxTool, isEquipped = getCourierBoxTool()
                 local beamPos, beamObj = findCourierBeamTarget(curChar)
 
-                if boxTool or beamPos then
-                    -- Sudah pegang Box / ada tujuan Indicateur -> terbang ke tujuan antar
+                if beamPos or boxTool then
+                    -- Ikuti tanda rute ijo-ijo (Indicateur) dari tujuan ke tujuan berikutnya
                     if boxTool and not isEquipped then
                         pcall(function() curHum:EquipTool(boxTool) end)
                     end
@@ -4531,8 +4543,8 @@ task.spawn(function()
                     end
 
                     if destPos then
-                        flyCourierToPosition(destPos, 6, "Terbang antar Box ke tujuan")
-                        -- Pastikan Box terpasang, lalu picu prompt/touch di titik tujuan agar langsung lanjut ke paket berikutnya
+                        flyCourierToPosition(destPos, 6, "Terbang ikuti rute ijo ke tujuan")
+                        -- Pastikan Box terpasang, lalu picu prompt/touch di titik tujuan
                         local bNow, bEq = getCourierBoxTool()
                         if bNow and not bEq then
                             pcall(function() curHum:EquipTool(bNow) end)
@@ -4556,9 +4568,17 @@ task.spawn(function()
                                 pcall(firetouchinterest, curRoot, touchPart, 1)
                             end
                         end
-                        task.wait(0.5)
+                        -- Tunggu hingga rute ijo berpindah ke tujuan berikutnya (maks 1.8s) sebelum memutuskan ambil box baru
+                        local nextWaitEnd = os.clock() + 1.8
+                        while state.running and state.autoCourier and os.clock() < nextWaitEnd do
+                            local nextBeam = findCourierBeamTarget(curChar)
+                            if nextBeam and (nextBeam - destPos).Magnitude > 15 then
+                                break
+                            end
+                            task.wait(0.15)
+                        end
                     elseif courierStatusLbl then
-                        courierStatusLbl.Text = "Status: Memegang Box, menunggu titik tujuan..."
+                        courierStatusLbl.Text = "Status: Memegang Box, menunggu rute ijo berikutnya..."
                     end
                 else
                     -- Belum pegang Box -> dekati rak Start Job / Take Packages, diam sebentar, lalu tahan F tanpa terbang ulang
