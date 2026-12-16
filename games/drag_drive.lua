@@ -4341,6 +4341,107 @@ local function findAnyNearbyPrompt(originPos, maxDist)
     return best
 end
 
+local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 then
+        return false
+    end
+
+    local groundParams = buildGroundParams(nil, char)
+    local savedCollide = {}
+    local function setCharNoclip(enabled)
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if enabled then
+                    if savedCollide[p] == nil then
+                        savedCollide[p] = p.CanCollide
+                    end
+                    p.CanCollide = false
+                elseif savedCollide[p] ~= nil then
+                    p.CanCollide = savedCollide[p]
+                end
+            end
+        end
+    end
+
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    bv.Velocity = Vector3.zero
+    bv.Parent = root
+
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+    bg.P = 9e4
+    bg.CFrame = root.CFrame
+    bg.Parent = root
+
+    local stepConn = RunService.Stepped:Connect(function()
+        setCharNoclip(true)
+    end)
+
+    pcall(function()
+        hum.PlatformStand = true
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+    end)
+
+    local arrived = false
+    local deadline = os.clock() + 60
+    local cruiseY = math.max(root.Position.Y, targetPos.Y) + 32
+
+    while state.running and state.autoCourier and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
+        local curPos = root.Position
+        local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
+        local horizDist = flatDiff.Magnitude
+        if horizDist <= (arriveDist or 5) then
+            local hit = findGroundAt(targetPos, targetPos.Y, groundParams, 20, 80)
+            local landY = hit and (hit.Position.Y + 3.2) or (targetPos.Y + 3.2)
+            local dy = landY - curPos.Y
+            if math.abs(dy) <= 2.5 then
+                arrived = true
+                break
+            end
+            bv.Velocity = Vector3.new(0, math.clamp(dy * 5, -45, 45), 0)
+        else
+            local dirXZ = flatDiff.Unit
+            bg.CFrame = CFrame.lookAt(curPos, curPos + dirXZ)
+            local spd = state.courierSpeed or 80
+            if horizDist <= 16 then
+                spd = math.clamp(horizDist * 1.4, 10, 22)
+            elseif horizDist <= 35 then
+                spd = math.min(spd, 40)
+            end
+
+            local desiredY = (horizDist > 24) and cruiseY or (targetPos.Y + 6)
+            local vy = math.clamp((desiredY - curPos.Y) * 4, -45, 45)
+            bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
+        end
+
+        if courierStatusLbl and labelPrefix then
+            courierStatusLbl.Text = string.format("Status: %s (%d studs)", labelPrefix, math.floor(horizDist))
+        end
+        RunService.Heartbeat:Wait()
+    end
+
+    bv.Velocity = Vector3.zero
+    if stepConn then
+        stepConn:Disconnect()
+    end
+    setCharNoclip(false)
+    bv:Destroy()
+    bg:Destroy()
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    pcall(function()
+        hum.PlatformStand = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+    end)
+    return arrived
+end
+
 task.spawn(function()
     local lastCourierJobAt = 0
     local lastCourierChar = LocalPlayer.Character
@@ -4383,7 +4484,7 @@ task.spawn(function()
                 local beamPos, beamObj = findCourierBeamTarget(curChar)
 
                 if boxTool or beamPos then
-                    -- Sudah pegang Box / ada tujuan Indicateur -> jalan ke tujuan antar
+                    -- Sudah pegang Box / ada tujuan Indicateur -> terbang ke tujuan antar
                     if boxTool and not isEquipped then
                         pcall(function() curHum:EquipTool(boxTool) end)
                     end
@@ -4397,7 +4498,7 @@ task.spawn(function()
                     end
 
                     if destPos then
-                        walkCourierToPosition(destPos, 6, "Jalan antar Box ke tujuan")
+                        flyCourierToPosition(destPos, 6, "Terbang antar Box ke tujuan")
                         local prompt = findAnyNearbyPrompt(curRoot.Position, 20)
                         if prompt and prompt.Enabled then
                             triggerBaristaPrompt(prompt)
@@ -4411,25 +4512,13 @@ task.spawn(function()
                         courierStatusLbl.Text = "Status: Memegang Box, menunggu titik tujuan..."
                     end
                 else
-                    -- Belum pegang Box -> teleport ke 100 studs sebelum titik ambil box, jalan ke rak, lalu tekan F
+                    -- Belum pegang Box -> terbang langsung ke titik ambil box (tanpa teleport besar), lalu tekan F
                     local ptPos, ptPart = findNearestCourierPoint(curRoot.Position)
                     if not ptPos then
                         ptPos, ptPart = findCourierTargetPos(curRoot.Position)
                     end
                     if ptPos then
-                        local groundParams = buildGroundParams(nil, curChar)
-                        local dist = Vector3.new(ptPos.X - curRoot.Position.X, 0, ptPos.Z - curRoot.Position.Z).Magnitude
-                        if dist > 105 then
-                            local dirToBox = Vector3.new(ptPos.X - curRoot.Position.X, 0, ptPos.Z - curRoot.Position.Z).Unit
-                            local pre100Pos = Vector3.new(ptPos.X - dirToBox.X * 100, ptPos.Y, ptPos.Z - dirToBox.Z * 100)
-                            if courierStatusLbl then
-                                courierStatusLbl.Text = string.format("Status: Teleport 100 studs sebelum Ambil Box (%d studs)...", math.floor(dist))
-                            end
-                            teleportFootSafeToXZ(curChar, curHum, curRoot, pre100Pos, ptPos, groundParams)
-                            task.wait(0.2)
-                        end
-
-                        walkCourierToPosition(ptPos, 6, "Jalan ke Start Job / Take Packages")
+                        flyCourierToPosition(ptPos, 6, "Terbang ke Start Job / Take Packages")
                         local prompt = (ptPart and ptPart.Parent and (ptPart:IsA("ProximityPrompt") and ptPart or ptPart:FindFirstChildWhichIsA("ProximityPrompt", true)))
                             or findAnyNearbyPrompt(curRoot.Position, 24)
                         if prompt and prompt.Enabled then
