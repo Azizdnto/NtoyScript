@@ -3835,8 +3835,8 @@ local function findNearbyCourierPrompt(originPos, maxDist)
     return bestPrompt
 end
 
-local COURIER_PRETELEPORT_DIST = 1000 -- teleport berhenti 1000 studs sebelum target, sisanya jalan kaki
-local COURIER_TELEPORT_MIN_DIST = 1050
+local COURIER_PRETELEPORT_DIST = 200 -- teleport berhenti 200 studs sebelum target, sisanya jalan kaki
+local COURIER_TELEPORT_MIN_DIST = 250
 
 -- Jalan pelan ke target Courier (sama seperti RideGO pickup: setelah teleport 40 studs sebelum target)
 local function walkCourierToTarget(targetPos, targetObj, mode, stopDist)
@@ -4056,7 +4056,7 @@ task.spawn(function()
                     local dist = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Magnitude
                     local stopDist = (mode == "deliver") and 3.0 or 4.0
 
-                    -- Teleport ke 1000 studs sebelum target (jarak teleport lebih pendek), lalu jalan ke target
+                    -- Teleport ke 200 studs sebelum target (jarak teleport lebih pendek), lalu jalan ke target
                     if dist > COURIER_TELEPORT_MIN_DIST then
                         local dirToTarget = Vector3.new(targetPos.X - curRoot.Position.X, 0, targetPos.Z - curRoot.Position.Z).Unit
                         local prePos = Vector3.new(
@@ -4066,8 +4066,8 @@ task.spawn(function()
                         )
                         if courierStatusLbl then
                             courierStatusLbl.Text = (mode == "pickup_box")
-                                and "Status: Teleport ke 1000 studs sebelum Take Packages..."
-                                or "Status: Teleport ke 1000 studs sebelum tujuan paket..."
+                                and "Status: Teleport ke 200 studs sebelum Take Packages..."
+                                or "Status: Teleport ke 200 studs sebelum tujuan paket..."
                         end
                         teleportFootSafeToXZ(curChar, curHum, curRoot, prePos, targetPos, groundParams)
                         task.wait(0.25)
