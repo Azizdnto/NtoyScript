@@ -21,19 +21,29 @@ local GAMES_BY_NAME = {
 }
 
 local function httpGet(url)
-    local ok, body = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if ok and type(body) == "string" and #body > 0 then
-        return true, body
-    end
+    local sep = string.find(url, "?", 1, true) and "&" or "?"
+    local freshUrl = url .. sep .. "t=" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
 
     local req = request or http_request or (syn and syn.request) or (http and http.request)
     if type(req) == "function" then
-        local okReq, res = pcall(req, { Url = url, Method = "GET" })
+        local okReq, res = pcall(req, {
+            Url = freshUrl,
+            Method = "GET",
+            Headers = {
+                ["Cache-Control"] = "no-cache, no-store, must-revalidate",
+                ["Pragma"] = "no-cache",
+            },
+        })
         if okReq and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
             return true, res.Body
         end
+    end
+
+    local ok, body = pcall(function()
+        return game:HttpGet(freshUrl)
+    end)
+    if ok and type(body) == "string" and #body > 0 then
+        return true, body
     end
 
     return false, body or "Gagal mengambil script dari URL"
