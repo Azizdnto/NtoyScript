@@ -4454,7 +4454,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
             local aheadGround = findGroundAt(curPos + dirXZ * 12, curPos.Y, groundParams, 18, 40)
             if not underHit and (os.clock() - lastBridgeAt >= 0.4) then
                 local landHit = nil
-                local maxScan = math.min(horizDist, 450)
+                local maxScan = math.min(horizDist, 2000)
                 if maxScan >= 10 then
                     landHit = findForwardGround(curPos, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
                 end
