@@ -4416,6 +4416,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
     local initDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
     local deadline = os.clock() + math.max(90, initDist / 12)
     local lastStreamAt = 0
+    local lastBridgeAt = 0
 
     while state.running and state.autoCourier and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
         if hum.SeatPart then
@@ -4448,18 +4449,37 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
                 requestForwardStream(curPos, dirXZ)
             end
 
-            -- Terbang rendah mulus dengan BodyVelocity tanpa root.CFrame teleport agar tidak kena kick Error 267
+            -- Jika bawah benar-benar bolong (not underHit), cari alas seberang & teleport (dengan jeda anti-kick); GoRide tidak disentuh
             local underHit = findGroundAt(curPos, curPos.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(curPos + dirXZ * 12, curPos.Y, groundParams, 18, 40)
-            local vy = 0
-            if underHit or aheadGround then
-                local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
-                    or (underHit and underHit.Position.Y)
-                    or aheadGround.Position.Y
-                local desiredY = groundY + 3.5
-                vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+            if not underHit and (os.clock() - lastBridgeAt >= 0.4) then
+                local landHit = nil
+                local maxScan = math.min(horizDist, 450)
+                if maxScan >= 10 then
+                    landHit = findForwardGround(curPos, dirXZ, groundParams, 10, maxScan, 10, 45, 180, true)
+                end
+                if landHit then
+                    lastBridgeAt = os.clock()
+                    local innerHit = findGroundAt(landHit.Position + dirXZ * 12, landHit.Position.Y, groundParams, 18, 40)
+                        or findGroundAt(landHit.Position + dirXZ * 6, landHit.Position.Y, groundParams, 18, 40)
+                    if innerHit then
+                        landHit = innerHit
+                    end
+                    local tpPos = Vector3.new(landHit.Position.X, landHit.Position.Y + 3.5, landHit.Position.Z)
+                    root.CFrame = CFrame.lookAt(tpPos, tpPos + dirXZ)
+                end
+                bv.Velocity = Vector3.new(dirXZ.X * spd, 0, dirXZ.Z * spd)
+            else
+                local vy = 0
+                if underHit or aheadGround then
+                    local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
+                        or (underHit and underHit.Position.Y)
+                        or aheadGround.Position.Y
+                    local desiredY = groundY + 3.5
+                    vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+                end
+                bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
             end
-            bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
         end
 
         if courierStatusLbl and labelPrefix then
