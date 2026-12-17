@@ -4400,6 +4400,12 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
 
     local stepConn = RunService.Stepped:Connect(function()
         setCharNoclip(true)
+        if hum and hum.Parent then
+            hum.PlatformStand = true
+            if hum.SeatPart then
+                hum.Sit = false
+            end
+        end
     end)
 
     pcall(function()
@@ -4407,6 +4413,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
         if hum.SeatPart then
             hum.Sit = false
         end
@@ -4419,6 +4426,8 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
     local lastBridgeAt = 0
 
     while state.running and state.autoCourier and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
+        setCharNoclip(true)
+        hum.PlatformStand = true
         if hum.SeatPart then
             hum.Sit = false
         end
@@ -4502,6 +4511,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
         hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
         hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
     end)
     return arrived
 end
