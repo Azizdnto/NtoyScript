@@ -4537,6 +4537,17 @@ task.spawn(function()
                     task.wait(0.6)
                 end
 
+                local pGuiMenu = LocalPlayer:FindFirstChild("PlayerGui")
+                local menuSys = pGuiMenu and pGuiMenu:FindFirstChild("mainMenuSystem")
+                local baseFrame = menuSys and menuSys:FindFirstChild("baseFrame")
+                if menuSys and menuSys.Enabled and baseFrame and baseFrame.Visible then
+                    if courierStatusLbl then
+                        courierStatusLbl.Text = "Status: Menunggu menu utama selesai..."
+                    end
+                    task.wait(0.4)
+                    return
+                end
+
                 if not isOnCourierTeam() then
                     if os.clock() - lastCourierJobAt >= 1.5 then
                         lastCourierJobAt = os.clock()
@@ -4961,10 +4972,31 @@ end
 local function findVisibleMenuPlayButton()
     local pGui = LocalPlayer:FindFirstChild("PlayerGui")
     if not pGui then return nil end
+
+    -- Prioritaskan tombol PLAY resmi di mainMenuSystem (bukan tombol tab sidebar)
+    local menuSys = pGui:FindFirstChild("mainMenuSystem")
+    if menuSys and menuSys:IsA("ScreenGui") and menuSys.Enabled then
+        local baseFrame = menuSys:FindFirstChild("baseFrame")
+        if baseFrame and isGuiChainVisible(baseFrame) then
+            local homePlay = baseFrame:FindFirstChild("homeFrame")
+            homePlay = homePlay and homePlay:FindFirstChild("playFrame")
+            homePlay = homePlay and homePlay:FindFirstChild("applySelect")
+            if homePlay and homePlay:IsA("GuiButton") and isGuiChainVisible(homePlay) then
+                return homePlay
+            end
+            local deployBtn = baseFrame:FindFirstChild("playFrame")
+            deployBtn = deployBtn and deployBtn:FindFirstChild("deploySelect")
+            if deployBtn and deployBtn:IsA("GuiButton") and isGuiChainVisible(deployBtn) then
+                return deployBtn
+            end
+        end
+    end
+
     for _, sg in ipairs(pGui:GetChildren()) do
         if sg ~= screenGui and sg:IsA("ScreenGui") and sg.Enabled then
             for _, desc in ipairs(sg:GetDescendants()) do
-                if desc:IsA("GuiButton") and isGuiChainVisible(desc) and desc.AbsoluteSize.X >= 80 and desc.AbsoluteSize.Y >= 25 then
+                if desc:IsA("GuiButton") and isGuiChainVisible(desc) and desc.AbsoluteSize.X >= 80 and desc.AbsoluteSize.Y >= 25
+                    and not desc:FindFirstAncestor("sideBarSelection") then
                     local txt = ""
                     if desc:IsA("TextButton") and type(desc.Text) == "string" and desc.Text ~= "" then
                         txt = desc.Text
@@ -5013,15 +5045,22 @@ task.spawn(function()
             task.wait(0.4)
         end
     end
-    -- Pastikan tidak ada sisa BlurEffect menu yang tertinggal
+    -- Pastikan tidak ada sisa BlurEffect menu & kamera kembali mengikuti karakter (tidak nyangkut di langit)
     for _, svc in ipairs({ game:GetService("Lighting"), workspace.CurrentCamera }) do
         if svc then
             for _, eff in ipairs(svc:GetChildren()) do
-                if eff:IsA("BlurEffect") and eff.Enabled then
+                if (eff:IsA("BlurEffect") or eff:IsA("DepthOfFieldEffect")) and eff.Enabled then
                     eff.Enabled = false
                 end
             end
         end
+    end
+    local cam = workspace.CurrentCamera
+    local c = LocalPlayer.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if cam and h then
+        cam.CameraType = Enum.CameraType.Custom
+        cam.CameraSubject = h
     end
 end)
 
