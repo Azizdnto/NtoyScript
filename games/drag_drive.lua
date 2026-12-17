@@ -4584,6 +4584,7 @@ task.spawn(function()
                         curHum:MoveTo(destPos)
                         local prompt = findAnyNearbyPrompt(curRoot.Position, 22)
                         if prompt and prompt.Enabled then
+                            pcall(function() prompt.RequiresLineOfSight = false end)
                             triggerBaristaPrompt(prompt)
                         else
                             local touchPart = nil
@@ -4653,8 +4654,12 @@ task.spawn(function()
                         curRoot.AssemblyLinearVelocity = Vector3.zero
                         task.wait(0.15)
 
-                        prompt = prompt or findAnyNearbyPrompt(curRoot.Position, 20)
+                        prompt = prompt or findAnyNearbyPrompt(curRoot.Position, 24)
                         if prompt and prompt.Enabled then
+                            pcall(function() prompt.RequiresLineOfSight = false end)
+                            if Camera and promptPos then
+                                Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, promptPos)
+                            end
                             if courierStatusLbl then
                                 courierStatusLbl.Text = string.format("Status: Menekan [%s] Start Job / Take Packages...", tostring(prompt.KeyboardKeyCode.Name))
                             end
@@ -4662,13 +4667,17 @@ task.spawn(function()
                             pcall(function() prompt:InputHoldBegin() end)
                             task.wait(hold + 0.45)
                             pcall(function() prompt:InputHoldEnd() end)
-                            -- Tunggu server memberi Box hingga 1.2 detik sebelum mencoba lagi
-                            local waitBoxEnd = os.clock() + 1.2
+                            -- Tunggu server memberi Box hingga 0.9 detik; jika masih belum dapat (misal prompt tidak terlihat), pakai fireproximityprompt
+                            local waitBoxEnd = os.clock() + 0.9
                             while state.running and state.autoCourier and os.clock() < waitBoxEnd do
                                 if getCourierBoxTool() or findCourierBeamTarget(curChar) then
                                     break
                                 end
                                 task.wait(0.1)
+                            end
+                            if not getCourierBoxTool() and not findCourierBeamTarget(curChar) and prompt.Enabled and type(fireproximityprompt) == "function" then
+                                pcall(fireproximityprompt, prompt)
+                                task.wait(0.4)
                             end
                         else
                             local pGui = LocalPlayer:FindFirstChild("PlayerGui")
