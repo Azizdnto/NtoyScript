@@ -4452,7 +4452,7 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
             -- Jika bawah benar-benar bolong (not underHit), cari alas seberang & teleport (dengan jeda anti-kick); GoRide tidak disentuh
             local underHit = findGroundAt(curPos, curPos.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(curPos + dirXZ * 12, curPos.Y, groundParams, 18, 40)
-            if not underHit and (os.clock() - lastBridgeAt >= 0.4) then
+            if not underHit and (os.clock() - lastBridgeAt >= 2.5) then
                 local landHit = nil
                 local maxScan = math.min(horizDist, 2000)
                 if maxScan >= 10 then
