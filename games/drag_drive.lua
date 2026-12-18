@@ -3091,6 +3091,7 @@ end
 -- Main 7-Step RideGO Controller
 task.spawn(function()
     local lastRideChar = LocalPlayer.Character
+    local searchingSince = nil
     while state.running do
         if state.autoRideGo then
             local okLoop, errLoop = pcall(function()
@@ -3099,6 +3100,7 @@ task.spawn(function()
                 local curRoot = curChar and curChar:FindFirstChild("HumanoidRootPart")
                 if curChar ~= lastRideChar or not curChar or not curHum or not curRoot or curHum.Health <= 0 then
                     lastRideChar = curChar
+                    searchingSince = nil
                     state.isAutoMoving = false
                     lastMissionTarget = nil
                     dropoffTrack.key = nil
@@ -3145,6 +3147,7 @@ task.spawn(function()
                 local guideTarget = getActiveGuideTarget(missions)
 
                 if guideTarget and guideTarget:IsA("BasePart") then
+                    searchingSince = nil
                     if guideTarget ~= lastMissionTarget then
                         lastMissionTarget = guideTarget
                         lastOrderToken = nil
@@ -3184,7 +3187,29 @@ task.spawn(function()
                         tryAcceptOrderOverlay(app)
                     end
                     if seat and rideStatusLbl then
-                        rideStatusLbl.Text = "Status: 3. Online di motor, menunggu orderan..."
+                        local waitSec = searchingSince and math.floor(os.clock() - searchingSince) or 0
+                        rideStatusLbl.Text = string.format("Status: 3. Online di motor, menunggu orderan... (%ds/120s)", waitSec)
+                    end
+                    if not searchingSince then
+                        searchingSince = os.clock()
+                    elseif os.clock() - searchingSince >= 120 then
+                        searchingSince = nil
+                        lastOrderToken = nil
+                        if rideStatusLbl then
+                            rideStatusLbl.Text = "Status: Searching order > 2 menit! Respawn karakter..."
+                        end
+                        print("[NtoyScript RideGO] Searching for orders > 2 menit -> Respawn karakter")
+                        if curHum and curHum.Health > 0 then
+                            pcall(function()
+                                curHum.Sit = false
+                                curHum.Health = 0
+                            end)
+                        elseif curChar then
+                            pcall(function()
+                                curChar:BreakJoints()
+                            end)
+                        end
+                        return
                     end
                 end
             end)
@@ -3196,6 +3221,7 @@ task.spawn(function()
                 end
             end
         else
+            searchingSince = nil
             state.isAutoMoving = false
             local c = LocalPlayer.Character
             local h = c and c:FindFirstChildOfClass("Humanoid")
