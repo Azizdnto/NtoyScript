@@ -2511,6 +2511,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     local lastProgressDist = Vector3.new(initialTargetPos.X - seat.Position.X, 0, initialTargetPos.Z - seat.Position.Z).Magnitude
     local lastProgressAt = os.clock()
     local glideActive = false
+    local curMoveSpeed = math.clamp(Vector3.new(seat.AssemblyLinearVelocity.X, 0, seat.AssemblyLinearVelocity.Z).Magnitude, 8, state.rideSpeed)
     if phase == "dropoff" then
         pcall(function()
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
@@ -2639,15 +2640,24 @@ local function driveToTargetGroundSafe(guideTarget, phase)
 
         bg.CFrame = CFrame.lookAt(seat.Position, seat.Position + dirXZ)
 
-        -- Profil kecepatan: perlambat bertahap sejak jarak 55 studs untuk pickup & dropoff agar berhenti presisi & tidak lewat/mati
-        local moveSpeed = state.rideSpeed
+        -- Profil kecepatan: perlambat secara halus bertahap dari 90 studs agar tidak kena impact damage
+        local targetSpeed = state.rideSpeed
         if horizDist <= 16 then
-            moveSpeed = math.clamp(horizDist * 1.1, 6, 12)
+            targetSpeed = math.clamp(horizDist * 1.1, 6, 12)
         elseif horizDist <= 30 then
-            moveSpeed = math.min(moveSpeed, 18)
-        elseif horizDist <= 55 then
-            moveSpeed = math.min(moveSpeed, 35)
+            targetSpeed = math.min(targetSpeed, 20)
+        elseif horizDist <= 60 then
+            targetSpeed = math.min(targetSpeed, 40)
+        elseif horizDist <= 90 then
+            targetSpeed = math.min(targetSpeed, 60)
         end
+        local maxDeltaSpd = 95 * dt
+        if curMoveSpeed > targetSpeed then
+            curMoveSpeed = math.max(targetSpeed, curMoveSpeed - maxDeltaSpd)
+        else
+            curMoveSpeed = math.min(targetSpeed, curMoveSpeed + maxDeltaSpd)
+        end
+        local moveSpeed = (phase == "dropoff") and curMoveSpeed or targetSpeed
 
         if rideStatusLbl then
             if phase == "dropoff" then
@@ -2675,7 +2685,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
             seat.Anchored = false
             local underHit = findGroundAt(seat.Position, seat.Position.Y, groundParams, 6, 30)
             local aheadGround = findGroundAt(seat.Position + dirXZ * 20, seat.Position.Y, groundParams, 18, 40)
-            if not underHit or (horizDist > 20 and not aheadGround) then
+            if not underHit or (horizDist > 65 and not aheadGround) then
                 -- Bawah berlubang/kosong: tanpa berhenti, langsung cari alas yang tidak bolong (agak ke dalam, tidak di pinggir)
                 local landHit = nil
                 local maxScan = math.min(horizDist, 4000)
