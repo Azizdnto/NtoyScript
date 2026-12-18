@@ -4425,11 +4425,21 @@ local function flyCourierToPosition(targetPos, arriveDist, labelPrefix)
     local lastStreamAt = 0
     local lastBridgeAt = 0
 
+    local cam = workspace.CurrentCamera
+    if cam and hum then
+        cam.CameraType = Enum.CameraType.Custom
+        cam.CameraSubject = hum
+    end
+
     while state.running and state.autoCourier and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
         setCharNoclip(true)
         hum.PlatformStand = true
         if hum.SeatPart then
             hum.Sit = false
+        end
+        if cam and cam.CameraType ~= Enum.CameraType.Custom then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = hum
         end
         local curPos = root.Position
         local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
@@ -4567,6 +4577,12 @@ task.spawn(function()
                 pcall(function()
                     curHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
                 end)
+
+                local camNow = workspace.CurrentCamera
+                if camNow and (camNow.CameraType ~= Enum.CameraType.Custom or camNow.CameraSubject ~= curHum) then
+                    camNow.CameraType = Enum.CameraType.Custom
+                    camNow.CameraSubject = curHum
+                end
 
                 local boxTool, isEquipped = getCourierBoxTool()
                 local beamPos, beamObj = findCourierBeamTarget(curChar)
