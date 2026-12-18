@@ -57,6 +57,7 @@ local state = {
     flySpeed = 60,
     antiAfk = true,
     autoRejoin = false,
+    antiStaff = false,
     privateServerCode = env.NtoyScriptPSCode or "",
     fakeNameEnabled = false,
     fakeName = "NtoyPlayer",
@@ -1147,6 +1148,14 @@ controls.autoRejoin = createToggle(settingsPage, "Auto Rejoin saat Kick / Discon
     state.autoRejoin = v
 end)
 
+local checkAllPlayersForStaff
+controls.antiStaff = createToggle(settingsPage, "Auto Disconnect Jika Ada Owner / Mod", "Otomatis keluar & putuskan koneksi jika Owner/Moderator/Admin terdeteksi", false, function(v)
+    state.antiStaff = v
+    if v and checkAllPlayersForStaff then
+        task.spawn(checkAllPlayersForStaff)
+    end
+end)
+
 local psCard = createCard(settingsPage, 102, "Private Server Code Join")
 makeLabel(psCard, {
     Text = "Kode Private Server In-Game (otomatis masuk ulang setelah rejoin)",
@@ -1225,7 +1234,7 @@ local CONFIG_KEYS = {
     "baristaAutoTeleport", "baristaNoclipWalk", "baristaWalkSpeed",
     "autoCourier", "courierSpeed",
     "walkSpeed", "jumpPower", "noclip", "fly", "flySpeed",
-    "antiAfk", "autoRejoin", "privateServerCode",
+    "antiAfk", "autoRejoin", "antiStaff", "privateServerCode",
     "fakeNameEnabled", "fakeName",
 }
 
@@ -1251,6 +1260,7 @@ local DEFAULT_CONFIG = {
     flySpeed = 60,
     antiAfk = true,
     autoRejoin = false,
+    antiStaff = false,
     privateServerCode = "",
     fakeNameEnabled = false,
     fakeName = "NtoyPlayer",
@@ -4763,6 +4773,140 @@ task.spawn(function()
             end
         end
         task.wait(0.3)
+    end
+end)
+
+-- =========================================================================
+-- Auto Disconnect Saat Owner / Moderator / Staff / Akses Ban Terdeteksi
+-- =========================================================================
+local staffLeaveTriggered = false
+local STAFF_KEYWORDS = {
+    "owner", "co-owner", "coowner", "founder", "creator",
+    "moderator", "mod", "admin", "administrator", "staff",
+    "developer", "dev", "head admin", "lead", "manager",
+    "ban", "enforcer", "trial mod", "junior mod", "senior mod",
+}
+
+local function hasStaffKeyword(str)
+    if type(str) ~= "string" or str == "" then return false end
+    local lower = string.lower(str)
+    for _, kw in ipairs(STAFF_KEYWORDS) do
+        if kw == "mod" or kw == "dev" or kw == "ban" then
+            if string.match(lower, "%f[%a]" .. kw .. "%f[%A]") then
+                return true
+            end
+        elseif string.find(lower, kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function isPlayerStaffOrOwner(plr)
+    if not plr or plr == LocalPlayer then return false, nil end
+
+    if game.CreatorType == Enum.CreatorType.User and plr.UserId == game.CreatorId then
+        return true, "Game Owner"
+    end
+
+    if game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0 then
+        local okRank, rank = pcall(function() return plr:GetRankInGroup(game.CreatorId) end)
+        if okRank and type(rank) == "number" and rank >= 200 then
+            return true, "Group Rank " .. tostring(rank)
+        end
+        local okRole, role = pcall(function() return plr:GetRoleInGroup(game.CreatorId) end)
+        if okRole and hasStaffKeyword(role) then
+            return true, "Group Role: " .. tostring(role)
+        end
+    end
+
+    if plr.Team and hasStaffKeyword(plr.Team.Name) then
+        return true, "Team: " .. tostring(plr.Team.Name)
+    end
+
+    local okAttr, attrs = pcall(function() return plr:GetAttributes() end)
+    if okAttr and type(attrs) == "table" then
+        for k, v in pairs(attrs) do
+            if hasStaffKeyword(tostring(k)) and (v == true or (type(v) == "number" and v > 0)) then
+                return true, "Attribute: " .. tostring(k)
+            end
+            if type(v) == "string" and hasStaffKeyword(v) then
+                return true, "Attribute " .. tostring(k) .. ": " .. v
+            end
+        end
+    end
+
+    for _, child in ipairs(plr:GetDescendants()) do
+        if child:IsA("BoolValue") and child.Value and hasStaffKeyword(child.Name) then
+            return true, "Value: " .. child.Name
+        elseif child:IsA("StringValue") and hasStaffKeyword(child.Value) then
+            return true, child.Name .. ": " .. child.Value
+        end
+    end
+
+    return false, nil
+end
+
+local function triggerStaffDisconnect(plr, reasonText)
+    if staffLeaveTriggered or not state.running or not state.antiStaff then return end
+    staffLeaveTriggered = true
+    warn(string.format("[NtoyScript Anti-Staff] Terdeteksi %s (%s) -> Keluar & Disconnect!", tostring(plr.Name), tostring(reasonText)))
+
+    -- Matikan autoRejoin & seluruh farm agar tidak otomatis masuk lagi ke server yang ada staff
+    state.autoRejoin = false
+    state.autoRideGo = false
+    state.autoBarista = false
+    state.autoCourier = false
+    state.autoSpawn = false
+    state.running = false
+
+    pcall(function()
+        LocalPlayer:Kick(string.format("[NtoyScript Anti-Staff] Terdeteksi %s (%s). Koneksi diputus demi keamanan.", tostring(plr.Name), tostring(reasonText)))
+    end)
+    task.delay(1.5, function()
+        pcall(function()
+            game:Shutdown()
+        end)
+    end)
+end
+
+checkAllPlayersForStaff = function()
+    if not state.running or not state.antiStaff or staffLeaveTriggered then return end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local isStaff, reasonText = isPlayerStaffOrOwner(plr)
+        if isStaff then
+            triggerStaffDisconnect(plr, reasonText)
+            return
+        end
+    end
+end
+
+track(Players.PlayerAdded:Connect(function(plr)
+    if state.running and state.antiStaff then
+        task.defer(function()
+            if not state.running or not state.antiStaff then return end
+            local isStaff, reasonText = isPlayerStaffOrOwner(plr)
+            if isStaff then
+                triggerStaffDisconnect(plr, reasonText)
+            end
+        end)
+        task.delay(2.0, function()
+            if plr and plr.Parent and state.running and state.antiStaff then
+                local isStaff, reasonText = isPlayerStaffOrOwner(plr)
+                if isStaff then
+                    triggerStaffDisconnect(plr, reasonText)
+                end
+            end
+        end)
+    end
+end))
+
+task.spawn(function()
+    while state.running do
+        if state.antiStaff and not staffLeaveTriggered then
+            pcall(checkAllPlayersForStaff)
+        end
+        task.wait(5)
     end
 end)
 
