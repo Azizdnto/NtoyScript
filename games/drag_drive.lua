@@ -2996,15 +2996,27 @@ do
         if not (state.running and state.autoRideGo) then return end
         if type(txt) ~= "string" or txt == "" then return end
         local lt = string.lower(txt)
+        -- Abaikan notifikasi verify saat fase pickup / penumpang akan naik
+        if lt:find("penumpang akan naik", 1, true) or lt:find("akan naik", 1, true)
+            or lt:find("passenger", 1, true) or lt:find("board", 1, true) or lt:find("hop on", 1, true) then
+            return
+        end
         if isVerifyRouteMessage(lt) then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local seat = hum and hum.SeatPart
+            local missions = workspace:FindFirstChild("ActiveMissions")
+            local gt = getActiveGuideTarget(missions)
+            local curPhase = getMissionPhase(getRideGoApp(), gt, seat)
+            if curPhase ~= "dropoff" then
+                return
+            end
             if os.clock() - lastVerifyRespawnAt < 3.0 then return end
             lastVerifyRespawnAt = os.clock()
             if rideStatusLbl then
-                rideStatusLbl.Text = "Status: Verify route muncul! Respawn karakter..."
+                rideStatusLbl.Text = "Status: Verify route (dropoff) muncul! Respawn karakter..."
             end
-            print("[NtoyScript RideGO] Verify trip route terdeteksi -> Respawn karakter")
-            local char = LocalPlayer.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            print("[NtoyScript RideGO] Verify trip route (dropoff) terdeteksi -> Respawn karakter")
             if hum and hum.Health > 0 then
                 pcall(function()
                     hum.Sit = false
