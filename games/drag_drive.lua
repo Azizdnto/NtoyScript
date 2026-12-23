@@ -1226,7 +1226,9 @@ if getPsCodeRemote and getPsCodeRemote:IsA("RemoteEvent") then
     end))
 end
 
-local CONFIG_FILE = "NtoyScript_DDS_Config.json"
+local CONFIG_DIR = "NtoyScript_Configs"
+local LEGACY_CONFIG_FILE = "NtoyScript_DDS_Config.json"
+local AUTOSAVE_FILE = CONFIG_DIR .. "/_autosave_" .. tostring(LocalPlayer.UserId) .. ".json"
 local CONFIG_KEYS = {
     "motorName", "spawnDelay", "autoSpawn",
     "autoRideGo", "autoBridge", "rideSpeed",
@@ -1266,18 +1268,55 @@ local DEFAULT_CONFIG = {
     fakeName = "NtoyPlayer",
 }
 
-local cfgCard = createCard(settingsPage, 92, "Save Load Reset Config Settings")
+local function ensureConfigFolder()
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+        local okExists, exists = pcall(isfolder, CONFIG_DIR)
+        if okExists and not exists then
+            pcall(makefolder, CONFIG_DIR)
+        end
+    end
+end
+
+local function sanitizeConfigName(rawName)
+    local cleaned = string.gsub(tostring(rawName or ""), '[\\/:*?"<>|]', "")
+    cleaned = string.gsub(cleaned, "%.json$", "")
+    cleaned = string.gsub(cleaned, "^%s*(.-)%s*$", "%1")
+    if cleaned == "" then
+        cleaned = "default"
+    end
+    return cleaned
+end
+
+local function getConfigFilePath(name)
+    return CONFIG_DIR .. "/" .. sanitizeConfigName(name) .. ".json"
+end
+
+local cfgCard = createCard(settingsPage, 198, "Save Load Reset Config Folder Settings")
 makeLabel(cfgCard, {
-    Text = "Config Manager (Save / Load Settingan)",
+    Text = "Config Manager (Folder: " .. CONFIG_DIR .. ")",
     Font = Enum.Font.GothamSemibold,
     TextSize = 12,
     Size = UDim2.new(1, -28, 0, 18),
     Position = UDim2.new(0, 14, 0, 8),
 })
 
+local cfgNameBox = Instance.new("TextBox")
+cfgNameBox.Size = UDim2.new(1, -28, 0, 28)
+cfgNameBox.Position = UDim2.new(0, 14, 0, 30)
+cfgNameBox.BackgroundColor3 = THEME.Input
+cfgNameBox.Text = "default"
+cfgNameBox.PlaceholderText = "Nama config (misal: config 25)"
+cfgNameBox.TextColor3 = THEME.Accent
+cfgNameBox.Font = Enum.Font.GothamSemibold
+cfgNameBox.TextSize = 12
+cfgNameBox.ClearTextOnFocus = false
+cfgNameBox.Parent = cfgCard
+addCorner(cfgNameBox, 6)
+addStroke(cfgNameBox, THEME.Border, 1, 0.2)
+
 local saveCfgBtn = Instance.new("TextButton")
 saveCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
-saveCfgBtn.Position = UDim2.new(0, 14, 0, 32)
+saveCfgBtn.Position = UDim2.new(0, 14, 0, 64)
 saveCfgBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
 saveCfgBtn.Text = "Save Config"
 saveCfgBtn.TextColor3 = THEME.Green
@@ -1289,7 +1328,7 @@ addStroke(saveCfgBtn, THEME.Green, 1, 0.4)
 
 local loadCfgBtn = Instance.new("TextButton")
 loadCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
-loadCfgBtn.Position = UDim2.new(0.33, 6, 0, 32)
+loadCfgBtn.Position = UDim2.new(0.33, 6, 0, 64)
 loadCfgBtn.BackgroundColor3 = THEME.AccentDark
 loadCfgBtn.Text = "Load Config"
 loadCfgBtn.TextColor3 = THEME.Accent
@@ -1301,7 +1340,7 @@ addStroke(loadCfgBtn, THEME.Accent, 1, 0.3)
 
 local resetCfgBtn = Instance.new("TextButton")
 resetCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
-resetCfgBtn.Position = UDim2.new(0.66, -2, 0, 32)
+resetCfgBtn.Position = UDim2.new(0.66, -2, 0, 64)
 resetCfgBtn.BackgroundColor3 = Color3.fromRGB(52, 26, 30)
 resetCfgBtn.Text = "Reset Default"
 resetCfgBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
@@ -1311,13 +1350,39 @@ resetCfgBtn.Parent = cfgCard
 addCorner(resetCfgBtn, 6)
 addStroke(resetCfgBtn, Color3.fromRGB(248, 113, 113), 1, 0.4)
 
+local cfgListScroll = Instance.new("ScrollingFrame")
+cfgListScroll.Size = UDim2.new(1, -28, 0, 68)
+cfgListScroll.Position = UDim2.new(0, 14, 0, 100)
+cfgListScroll.BackgroundColor3 = THEME.Input
+cfgListScroll.BorderSizePixel = 0
+cfgListScroll.ScrollBarThickness = 4
+cfgListScroll.ScrollBarImageColor3 = THEME.Accent
+cfgListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+cfgListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+cfgListScroll.Parent = cfgCard
+addCorner(cfgListScroll, 6)
+addStroke(cfgListScroll, THEME.Border, 1, 0.2)
+
+local cfgListLayout = Instance.new("UIGridLayout")
+cfgListLayout.CellSize = UDim2.new(0.5, -6, 0, 26)
+cfgListLayout.CellPadding = UDim2.new(0, 6, 0, 6)
+cfgListLayout.SortOrder = Enum.SortOrder.Name
+cfgListLayout.Parent = cfgListScroll
+
+local cfgListPad = Instance.new("UIPadding")
+cfgListPad.PaddingTop = UDim.new(0, 6)
+cfgListPad.PaddingBottom = UDim.new(0, 6)
+cfgListPad.PaddingLeft = UDim.new(0, 6)
+cfgListPad.PaddingRight = UDim.new(0, 6)
+cfgListPad.Parent = cfgListScroll
+
 local cfgStatusLbl = makeLabel(cfgCard, {
     Text = "Status: Belum ada aksi config",
     TextColor3 = THEME.Muted,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 68),
+    Position = UDim2.new(0, 14, 0, 174),
 })
 
 local function applyConfigTable(tbl)
@@ -1325,6 +1390,7 @@ local function applyConfigTable(tbl)
     for _, k in ipairs(CONFIG_KEYS) do
         local v = tbl[k]
         if v ~= nil then
+            state[k] = v
             if k == "motorName" then
                 state.motorName = tostring(v)
                 if motorBox and motorBox.Parent then
@@ -1351,7 +1417,66 @@ local function applyConfigTable(tbl)
     end
 end
 
-local function saveConfig()
+local function readConfigFileTable(path)
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local okExists, exists = pcall(isfile, path)
+        if okExists and exists then
+            local okRead, raw = pcall(readfile, path)
+            if okRead and type(raw) == "string" and raw ~= "" then
+                local okDec, decoded = pcall(function()
+                    return HttpService:JSONDecode(raw)
+                end)
+                if okDec and type(decoded) == "table" then
+                    return decoded
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local loadConfig
+local function refreshConfigList()
+    for _, ch in ipairs(cfgListScroll:GetChildren()) do
+        if ch:IsA("TextButton") then
+            ch:Destroy()
+        end
+    end
+    ensureConfigFolder()
+    if type(listfiles) ~= "function" then return end
+    local okList, files = pcall(listfiles, CONFIG_DIR)
+    if not okList or type(files) ~= "table" then return end
+
+    for _, fullPath in ipairs(files) do
+        local fileName = string.match(tostring(fullPath), "([^/\\]+)$") or ""
+        local baseName = string.match(fileName, "^(.+)%.json$")
+        if baseName and not string.match(baseName, "^_autosave_") then
+            local chip = Instance.new("TextButton")
+            chip.Name = baseName
+            chip.BackgroundColor3 = THEME.CardInner
+            chip.Text = baseName
+            chip.TextColor3 = THEME.Text
+            chip.Font = Enum.Font.GothamSemibold
+            chip.TextSize = 11
+            chip.TextTruncate = Enum.TextTruncate.AtEnd
+            chip.Parent = cfgListScroll
+            addCorner(chip, 5)
+            addStroke(chip, THEME.Border, 1, 0.3)
+            chip.MouseButton1Click:Connect(function()
+                cfgNameBox.Text = baseName
+                pcall(loadConfig, false, baseName)
+            end)
+        end
+    end
+end
+
+local function saveConfig(customName)
+    ensureConfigFolder()
+    local cfgName = sanitizeConfigName(customName or (cfgNameBox and cfgNameBox.Text))
+    if cfgNameBox and cfgNameBox.Parent then
+        cfgNameBox.Text = cfgName
+    end
+
     local data = {}
     for _, k in ipairs(CONFIG_KEYS) do
         data[k] = state[k]
@@ -1362,9 +1487,12 @@ local function saveConfig()
         return HttpService:JSONEncode(data)
     end)
     if okJson and type(writefile) == "function" then
-        local okWrite = pcall(writefile, CONFIG_FILE, encoded)
+        local targetPath = getConfigFilePath(cfgName)
+        local okWrite = pcall(writefile, targetPath, encoded)
+        pcall(writefile, AUTOSAVE_FILE, encoded)
         if okWrite then
-            cfgStatusLbl.Text = "Status: Tersimpan ke " .. CONFIG_FILE
+            refreshConfigList()
+            cfgStatusLbl.Text = "Status: Tersimpan ke " .. targetPath
             return true
         end
     end
@@ -1372,34 +1500,59 @@ local function saveConfig()
     return true
 end
 
-local function loadConfig(silentIfMissing)
+loadConfig = function(silentIfMissing, customName)
+    ensureConfigFolder()
+    local cfgName = sanitizeConfigName(customName or (cfgNameBox and cfgNameBox.Text))
     local loaded = nil
-    if type(isfile) == "function" and type(readfile) == "function" then
-        local okExists, exists = pcall(isfile, CONFIG_FILE)
-        if okExists and exists then
-            local okRead, raw = pcall(readfile, CONFIG_FILE)
-            if okRead and type(raw) == "string" and raw ~= "" then
-                local okDec, decoded = pcall(function()
-                    return HttpService:JSONDecode(raw)
-                end)
-                if okDec and type(decoded) == "table" then
-                    loaded = decoded
-                end
-            end
-        end
+
+    if silentIfMissing then
+        loaded = readConfigFileTable(AUTOSAVE_FILE)
+            or readConfigFileTable(getConfigFilePath(cfgName))
+            or readConfigFileTable(LEGACY_CONFIG_FILE)
+    else
+        loaded = readConfigFileTable(getConfigFilePath(cfgName))
     end
-    if not loaded and type(env.NtoyScriptSavedConfig) == "table" then
+
+    if not loaded and silentIfMissing and type(env.NtoyScriptSavedConfig) == "table" then
         loaded = env.NtoyScriptSavedConfig
     end
 
     if loaded then
         applyConfigTable(loaded)
-        cfgStatusLbl.Text = "Status: Settingan berhasil dimuat!"
+        if cfgNameBox and cfgNameBox.Parent and not silentIfMissing then
+            cfgNameBox.Text = cfgName
+        end
+        cfgStatusLbl.Text = silentIfMissing
+            and "Status: Settingan terakhir dimuat!"
+            or ("Status: Config '" .. cfgName .. "' berhasil dimuat!")
         return true
     elseif not silentIfMissing then
-        cfgStatusLbl.Text = "Status: File config belum ada, klik Save dulu"
+        cfgStatusLbl.Text = "Status: Config '" .. cfgName .. "' tidak ditemukan"
     end
     return false
+end
+
+local function resetConfigToDefault()
+    ensureConfigFolder()
+    applyConfigTable(DEFAULT_CONFIG)
+    env.NtoyScriptSavedConfig = nil
+
+    local cfgName = sanitizeConfigName(cfgNameBox and cfgNameBox.Text)
+    local targetPath = getConfigFilePath(cfgName)
+    local okJson, encoded = pcall(function()
+        return HttpService:JSONEncode(DEFAULT_CONFIG)
+    end)
+    if okJson and type(writefile) == "function" then
+        pcall(writefile, AUTOSAVE_FILE, encoded)
+        if type(isfile) == "function" then
+            local okEx, exists = pcall(isfile, targetPath)
+            if okEx and exists then
+                pcall(writefile, targetPath, encoded)
+            end
+        end
+    end
+    refreshConfigList()
+    cfgStatusLbl.Text = "Status: Config direset ke default!"
 end
 
 saveCfgBtn.MouseButton1Click:Connect(function()
@@ -1411,9 +1564,10 @@ loadCfgBtn.MouseButton1Click:Connect(function()
 end)
 
 resetCfgBtn.MouseButton1Click:Connect(function()
-    applyConfigTable(DEFAULT_CONFIG)
-    cfgStatusLbl.Text = "Status: Direset ke default"
+    pcall(resetConfigToDefault)
 end)
+
+refreshConfigList()
 
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
 makeLabel(infoCard, {
