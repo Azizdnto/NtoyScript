@@ -2431,6 +2431,7 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     end
 
     local savedCollide = {}
+    local savedWorldCollide = {}
     local function setModelNoclip(model, enabled)
         if not model then return end
         for _, p in ipairs(model:GetDescendants()) do
@@ -2442,6 +2443,23 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                     p.CanCollide = false
                 elseif savedCollide[p] ~= nil then
                     p.CanCollide = savedCollide[p]
+                end
+            end
+        end
+    end
+
+    local function noclipPickupObstaclesAhead(originPos, dir)
+        if phase ~= "pickup" then return end
+        for _, yOff in ipairs({ 0.5, 2.5, 4.5 }) do
+            local rayOrigin = originPos + Vector3.new(0, yOff, 0)
+            local hit = workspace:Raycast(rayOrigin, dir * 14, groundParams)
+            if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+                -- Abaikan permukaan jalan datar (Normal.Y >= 0.65); tembuskan spanduk, tiang, pagar, rintangan di depan
+                if hit.Normal.Y < 0.65 and not hit.Instance:IsA("Terrain") then
+                    if savedWorldCollide[hit.Instance] == nil then
+                        savedWorldCollide[hit.Instance] = hit.Instance.CanCollide
+                    end
+                    hit.Instance.CanCollide = false
                 end
             end
         end
@@ -2810,7 +2828,13 @@ local function driveToTargetGroundSafe(guideTarget, phase)
                         end
                     end
                 end
+                if phase == "pickup" then
+                    noclipPickupObstaclesAhead(seat.Position, dirXZ)
+                end
                 local aheadGround = findGroundAt(seat.Position + dirXZ * 6, seat.Position.Y, groundParams, 6, 24)
+                if phase == "pickup" and aheadGround and aheadGround.Position.Y > underHit.Position.Y + 2.5 then
+                    aheadGround = nil
+                end
                 local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
                 local desiredY = groundY + seatClearance
                 if glideActive then
@@ -2867,6 +2891,11 @@ local function driveToTargetGroundSafe(guideTarget, phase)
     setModelNoclip(vehicle, false)
     setModelNoclip(char, false)
     setModelNoclip(getPassengerModel(), true)
+    for part, wasCollide in pairs(savedWorldCollide) do
+        if part and part.Parent then
+            part.CanCollide = wasCollide
+        end
+    end
 
     local holdUntil = os.clock() + 0.25
     while state.running and os.clock() < holdUntil do
@@ -4067,6 +4096,7 @@ local function driveCourierToTarget(targetPos, targetObj, mode)
     end
 
     local savedCollide = {}
+    local savedWorldCollide = {}
     local function setModelNoclip(model, enabled)
         if not model then return end
         for _, p in ipairs(model:GetDescendants()) do
@@ -4078,6 +4108,23 @@ local function driveCourierToTarget(targetPos, targetObj, mode)
                     p.CanCollide = false
                 elseif savedCollide[p] ~= nil then
                     p.CanCollide = savedCollide[p]
+                end
+            end
+        end
+    end
+
+    local function noclipPickupObstaclesAhead(originPos, dir)
+        if phase ~= "pickup" then return end
+        for _, yOff in ipairs({ 0.5, 2.5, 4.5 }) do
+            local rayOrigin = originPos + Vector3.new(0, yOff, 0)
+            local hit = workspace:Raycast(rayOrigin, dir * 14, groundParams)
+            if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+                -- Abaikan permukaan jalan datar (Normal.Y >= 0.65); tembuskan spanduk, tiang, pagar, rintangan di depan
+                if hit.Normal.Y < 0.65 and not hit.Instance:IsA("Terrain") then
+                    if savedWorldCollide[hit.Instance] == nil then
+                        savedWorldCollide[hit.Instance] = hit.Instance.CanCollide
+                    end
+                    hit.Instance.CanCollide = false
                 end
             end
         end
