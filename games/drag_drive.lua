@@ -5735,17 +5735,17 @@ end)
                     setNoclip(char, true)
                 end)
 
-                -- Persis seperti Pickup RideGO: teleport ke 40 studs sebelum tujuan, lalu jalan pelan & mendarat mulus
+                -- Teleport ke 75 studs (< 80 studs) sebelum titik koordinat tujuan, lalu lanjutkan 75 -> 0 studs
                 local startHoriz = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
-                if startHoriz > 45 then
+                if startHoriz > 80 then
                     local dirToDest = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Unit
                     local prePos = Vector3.new(
-                        targetPos.X - dirToDest.X * 40,
+                        targetPos.X - dirToDest.X * 75,
                         targetPos.Y,
-                        targetPos.Z - dirToDest.Z * 40
+                        targetPos.Z - dirToDest.Z * 75
                     )
                     if statusLbl then
-                        statusLbl.Text = "Status: Teleport ke 40 studs sebelum " .. tostring(label) .. "..."
+                        statusLbl.Text = "Status: Teleport ke < 80 studs sebelum " .. tostring(label) .. "..."
                     end
                     teleportVehicleSafeToXZ(seat, vehicle, char, prePos, targetPos, gp, clearance)
                     task.wait(0.25)
