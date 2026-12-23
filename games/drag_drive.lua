@@ -1585,6 +1585,31 @@ loadConfig = function(silentIfMissing, customName)
         local restoredName = (silentIfMissing and type(loaded._lastConfigName) == "string" and loaded._lastConfigName ~= "")
             and sanitizeConfigName(loaded._lastConfigName)
             or cfgName
+        if silentIfMissing and restoredName == "default" and type(listfiles) == "function" then
+            local okList, files = pcall(listfiles, CONFIG_DIR)
+            if okList and type(files) == "table" then
+                for _, fullPath in ipairs(files) do
+                    local fn = string.match(tostring(fullPath), "([^/\\]+)$") or ""
+                    local bn = string.match(fn, "^(.+)%.json$")
+                    if bn and not string.match(bn, "^_autosave_") then
+                        local cand = readConfigFileTable(fullPath)
+                        if cand then
+                            local same = true
+                            for _, k in ipairs(CONFIG_KEYS) do
+                                if cand[k] ~= loaded[k] then
+                                    same = false
+                                    break
+                                end
+                            end
+                            if same then
+                                restoredName = bn
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
         if cfgNameBox and cfgNameBox.Parent then
             cfgNameBox.Text = restoredName
         end
