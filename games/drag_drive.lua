@@ -1313,10 +1313,10 @@ addCorner(cfgNameBox, 6)
 addStroke(cfgNameBox, THEME.Border, 1, 0.2)
 
 local saveCfgBtn = Instance.new("TextButton")
-saveCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
+saveCfgBtn.Size = UDim2.new(0.25, -10, 0, 30)
 saveCfgBtn.Position = UDim2.new(0, 14, 0, 64)
 saveCfgBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
-saveCfgBtn.Text = "Save Config"
+saveCfgBtn.Text = "Save"
 saveCfgBtn.TextColor3 = THEME.Green
 saveCfgBtn.Font = Enum.Font.GothamBold
 saveCfgBtn.TextSize = 12
@@ -1325,10 +1325,10 @@ addCorner(saveCfgBtn, 6)
 addStroke(saveCfgBtn, THEME.Green, 1, 0.4)
 
 local loadCfgBtn = Instance.new("TextButton")
-loadCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
-loadCfgBtn.Position = UDim2.new(0.33, 6, 0, 64)
+loadCfgBtn.Size = UDim2.new(0.25, -10, 0, 30)
+loadCfgBtn.Position = UDim2.new(0.25, 8, 0, 64)
 loadCfgBtn.BackgroundColor3 = THEME.AccentDark
-loadCfgBtn.Text = "Load Config"
+loadCfgBtn.Text = "Load"
 loadCfgBtn.TextColor3 = THEME.Accent
 loadCfgBtn.Font = Enum.Font.GothamBold
 loadCfgBtn.TextSize = 12
@@ -1336,11 +1336,23 @@ loadCfgBtn.Parent = cfgCard
 addCorner(loadCfgBtn, 6)
 addStroke(loadCfgBtn, THEME.Accent, 1, 0.3)
 
+local delCfgBtn = Instance.new("TextButton")
+delCfgBtn.Size = UDim2.new(0.25, -10, 0, 30)
+delCfgBtn.Position = UDim2.new(0.5, 2, 0, 64)
+delCfgBtn.BackgroundColor3 = Color3.fromRGB(58, 34, 24)
+delCfgBtn.Text = "Hapus"
+delCfgBtn.TextColor3 = Color3.fromRGB(251, 146, 60)
+delCfgBtn.Font = Enum.Font.GothamBold
+delCfgBtn.TextSize = 12
+delCfgBtn.Parent = cfgCard
+addCorner(delCfgBtn, 6)
+addStroke(delCfgBtn, Color3.fromRGB(251, 146, 60), 1, 0.4)
+
 local resetCfgBtn = Instance.new("TextButton")
-resetCfgBtn.Size = UDim2.new(0.33, -12, 0, 30)
-resetCfgBtn.Position = UDim2.new(0.66, -2, 0, 64)
+resetCfgBtn.Size = UDim2.new(0.25, -10, 0, 30)
+resetCfgBtn.Position = UDim2.new(0.75, -4, 0, 64)
 resetCfgBtn.BackgroundColor3 = Color3.fromRGB(52, 26, 30)
-resetCfgBtn.Text = "Reset Default"
+resetCfgBtn.Text = "Reset"
 resetCfgBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
 resetCfgBtn.Font = Enum.Font.GothamBold
 resetCfgBtn.TextSize = 12
@@ -1455,10 +1467,10 @@ local function readConfigFileTable(path)
     return nil
 end
 
-local loadConfig
+local loadConfig, deleteConfig
 local function refreshConfigList()
     for _, ch in ipairs(cfgListScroll:GetChildren()) do
-        if ch:IsA("TextButton") then
+        if ch:IsA("TextButton") or ch:IsA("Frame") then
             ch:Destroy()
         end
     end
@@ -1471,9 +1483,15 @@ local function refreshConfigList()
         local fileName = string.match(tostring(fullPath), "([^/\\]+)$") or ""
         local baseName = string.match(fileName, "^(.+)%.json$")
         if baseName and not string.match(baseName, "^_autosave_") then
+            local row = Instance.new("Frame")
+            row.Name = baseName
+            row.Size = UDim2.new(1, 0, 0, 24)
+            row.BackgroundTransparency = 1
+            row.Parent = cfgListScroll
+
             local chip = Instance.new("TextButton")
-            chip.Name = baseName
-            chip.Size = UDim2.new(1, 0, 0, 24)
+            chip.Size = UDim2.new(1, -30, 1, 0)
+            chip.Position = UDim2.new(0, 0, 0, 0)
             chip.BackgroundColor3 = THEME.CardInner
             chip.Text = "  " .. baseName
             chip.TextXAlignment = Enum.TextXAlignment.Left
@@ -1481,13 +1499,30 @@ local function refreshConfigList()
             chip.Font = Enum.Font.GothamSemibold
             chip.TextSize = 11
             chip.TextTruncate = Enum.TextTruncate.AtEnd
-            chip.Parent = cfgListScroll
+            chip.Parent = row
             addCorner(chip, 5)
             addStroke(chip, THEME.Border, 1, 0.3)
             chip.MouseButton1Click:Connect(function()
                 cfgNameBox.Text = baseName
                 setCfgDropdownOpen(false)
                 pcall(loadConfig, false, baseName)
+            end)
+
+            local delRowBtn = Instance.new("TextButton")
+            delRowBtn.Size = UDim2.new(0, 26, 1, 0)
+            delRowBtn.Position = UDim2.new(1, -26, 0, 0)
+            delRowBtn.BackgroundColor3 = Color3.fromRGB(58, 28, 30)
+            delRowBtn.Text = "X"
+            delRowBtn.TextColor3 = Color3.fromRGB(248, 113, 113)
+            delRowBtn.Font = Enum.Font.GothamBold
+            delRowBtn.TextSize = 11
+            delRowBtn.Parent = row
+            addCorner(delRowBtn, 5)
+            addStroke(delRowBtn, Color3.fromRGB(248, 113, 113), 1, 0.35)
+            delRowBtn.MouseButton1Click:Connect(function()
+                if deleteConfig then
+                    pcall(deleteConfig, baseName)
+                end
             end)
         end
     end
@@ -1649,12 +1684,49 @@ local function resetConfigToDefault()
     cfgStatusLbl.Text = "Status: Config direset ke default!"
 end
 
+deleteConfig = function(customName)
+    ensureConfigFolder()
+    local cfgName = sanitizeConfigName(customName or (cfgNameBox and cfgNameBox.Text))
+    local targetPath = getConfigFilePath(cfgName)
+
+    if type(isfile) == "function" then
+        local okEx, exists = pcall(isfile, targetPath)
+        if not okEx or not exists then
+            cfgStatusLbl.Text = "Status: Config '" .. cfgName .. "' tidak ada"
+            return false
+        end
+    end
+
+    local deleted = false
+    if type(delfile) == "function" then
+        deleted = pcall(delfile, targetPath)
+    end
+
+    if deleted then
+        if cfgNameBox and cfgNameBox.Parent and sanitizeConfigName(cfgNameBox.Text) == cfgName then
+            cfgNameBox.Text = "default"
+            writeAutosaveNow()
+        end
+        refreshConfigList()
+        setCfgDropdownOpen(cfgDropdownOpen)
+        cfgStatusLbl.Text = "Status: Config '" .. cfgName .. "' berhasil dihapus!"
+        return true
+    end
+
+    cfgStatusLbl.Text = "Status: Executor tidak mendukung delfile"
+    return false
+end
+
 saveCfgBtn.MouseButton1Click:Connect(function()
     pcall(saveConfig)
 end)
 
 loadCfgBtn.MouseButton1Click:Connect(function()
     pcall(loadConfig, false)
+end)
+
+delCfgBtn.MouseButton1Click:Connect(function()
+    pcall(deleteConfig)
 end)
 
 resetCfgBtn.MouseButton1Click:Connect(function()
