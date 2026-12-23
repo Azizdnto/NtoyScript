@@ -1504,6 +1504,35 @@ cfgDropBtn.MouseButton1Click:Connect(function()
     setCfgDropdownOpen(not cfgDropdownOpen)
 end)
 
+local configInitialized = false
+local lastAutosaveHash = ""
+
+local function buildConfigSnapshotTable()
+    local data = {
+        _lastConfigName = sanitizeConfigName(cfgNameBox and cfgNameBox.Text),
+    }
+    for _, k in ipairs(CONFIG_KEYS) do
+        data[k] = state[k]
+    end
+    return data
+end
+
+local function writeAutosaveNow()
+    if not configInitialized then return end
+    ensureConfigFolder()
+    local data = buildConfigSnapshotTable()
+    env.NtoyScriptSavedConfig = data
+    local okJson, encoded = pcall(function()
+        return HttpService:JSONEncode(data)
+    end)
+    if okJson and encoded ~= lastAutosaveHash then
+        lastAutosaveHash = encoded
+        if type(writefile) == "function" then
+            pcall(writefile, AUTOSAVE_FILE, encoded)
+        end
+    end
+end
+
 local function saveConfig(customName)
     ensureConfigFolder()
     local cfgName = sanitizeConfigName(customName or (cfgNameBox and cfgNameBox.Text))
@@ -1511,10 +1540,8 @@ local function saveConfig(customName)
         cfgNameBox.Text = cfgName
     end
 
-    local data = {}
-    for _, k in ipairs(CONFIG_KEYS) do
-        data[k] = state[k]
-    end
+    local data = buildConfigSnapshotTable()
+    data._lastConfigName = cfgName
     env.NtoyScriptSavedConfig = data
 
     local okJson, encoded = pcall(function()
@@ -1523,9 +1550,11 @@ local function saveConfig(customName)
     if okJson and type(writefile) == "function" then
         local targetPath = getConfigFilePath(cfgName)
         local okWrite = pcall(writefile, targetPath, encoded)
+        lastAutosaveHash = encoded
         pcall(writefile, AUTOSAVE_FILE, encoded)
         if okWrite then
             refreshConfigList()
+            setCfgDropdownOpen(cfgDropdownOpen)
             cfgStatusLbl.Text = "Status: Tersimpan ke " .. targetPath
             return true
         end
@@ -1553,12 +1582,20 @@ loadConfig = function(silentIfMissing, customName)
 
     if loaded then
         applyConfigTable(loaded)
-        if cfgNameBox and cfgNameBox.Parent and not silentIfMissing then
-            cfgNameBox.Text = cfgName
+        local restoredName = (silentIfMissing and type(loaded._lastConfigName) == "string" and loaded._lastConfigName ~= "")
+            and sanitizeConfigName(loaded._lastConfigName)
+            or cfgName
+        if cfgNameBox and cfgNameBox.Parent then
+            cfgNameBox.Text = restoredName
         end
+        setCfgDropdownOpen(false)
         cfgStatusLbl.Text = silentIfMissing
-            and "Status: Settingan terakhir dimuat!"
+            and ("Status: Config terakhir (" .. restoredName .. ") dimuat!")
             or ("Status: Config '" .. cfgName .. "' berhasil dimuat!")
+        if not silentIfMissing then
+            configInitialized = true
+            writeAutosaveNow()
+        end
         return true
     elseif not silentIfMissing then
         cfgStatusLbl.Text = "Status: Config '" .. cfgName .. "' tidak ditemukan"
@@ -1602,6 +1639,22 @@ resetCfgBtn.MouseButton1Click:Connect(function()
 end)
 
 refreshConfigList()
+
+-- Autosave otomatis setiap perubahan settingan & saat keluar map agar saat masuk kembali langsung pakai yang terakhir
+task.spawn(function()
+    while state.running do
+        task.wait(2.0)
+        if configInitialized then
+            pcall(writeAutosaveNow)
+        end
+    end
+end)
+
+track(Players.PlayerRemoving:Connect(function(plr)
+    if plr == LocalPlayer then
+        pcall(writeAutosaveNow)
+    end
+end))
 
 local infoCard = createCard(settingsPage, 74, "Keybind RightShift Unload")
 makeLabel(infoCard, {
@@ -5414,6 +5467,8 @@ end
 
 applyAntiAfk(state.antiAfk)
 pcall(loadConfig, true)
+configInitialized = true
+pcall(writeAutosaveNow)
 
 -- Auto klik PLAY (Home -> Join Game & Teams -> Play) saat Auto Rejoin aktif & fitur tersimpan menyala
 local function isGuiChainVisible(inst)
