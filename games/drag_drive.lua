@@ -5913,114 +5913,19 @@ end)
         teleportToTargetPlayer(espCtx.selectedTpPlayer)
     end)
 
-    local function getInstPos(inst)
-        if not inst then return nil end
-        if inst:IsA("BasePart") then return inst.Position end
-        if inst:IsA("Attachment") then return inst.WorldPosition end
-        if inst:IsA("Vector3Value") then return inst.Value end
-        if inst:IsA("CFrameValue") then return inst.Value.Position end
-        if inst:IsA("Model") then
-            if inst.PrimaryPart then return inst.PrimaryPart.Position end
-            local bp = inst:FindFirstChildWhichIsA("BasePart", true)
-            if bp then return bp.Position end
-        end
-        return nil
-    end
+    -- Daftar lokasi manual untuk Teleport Lokasi di tab ESP.
+    -- Cara tambah lokasi baru: tambahkan baris { "Nama Lokasi", Vector3.new(X, Y, Z) }, di dalam tabel ini.
+    local MANUAL_LOCATIONS = {
+        { "Motorbike Dealer", Vector3.new(-4776.0, 3.6, -682.0) },
+    }
 
     local function scanGameLocations()
         local list = {}
-        local function addLoc(name, pos)
-            if not name or name == "" or not pos then return end
-            for _, item in ipairs(list) do
-                if (item.Pos - pos).Magnitude < 25 then
-                    return
-                end
-            end
-            table.insert(list, { Name = name, Pos = pos })
-        end
-
-        -- Daftar lokasi utama dari peta & hasil scan Workspace
-        local presetLocations = {
-            { "Cafe Barista", Vector3.new(-5000.0, 5.3, -755.0) },
-            { "Cafe (V1)", Vector3.new(246.5, 18.8, -730.9) },
-            { "Yahamax Dealer", Vector3.new(706.0, 26.7, -755.8) },
-            { "Pos Polisi Karangasem", Vector3.new(-8269.5, 7.7, -4121.9) },
-            { "Ngopi Cafe (Karangasem)", Vector3.new(-8286.0, 8.1, -3649.3) },
-            { "Restaurant KFC Pondok Bambu", Vector3.new(1360.0, 4.6, -3960.0) },
-            { "Solo Grand Mall", Vector3.new(4331.9, 2.5, -533.3) },
-            { "Cafe Lettsee", Vector3.new(8410.9, 33.9, -730.3) },
-            { "Hando Dealer (CRF150L)", Vector3.new(-5980.2, 5.4, -3905.6) },
-            { "Hando Dealer (Vario 160)", Vector3.new(-5005.2, 3.2, -5366.1) },
-            { "Dealer CBR250R", Vector3.new(-3973.4, 25.0, -7861.0) },
-            { "Kawzaki Dealer (Ninja 250)", Vector3.new(-9493.2, 8.2, 920.9) },
-            { "Board Drag Race", Vector3.new(-9098.9, 5.9, 832.6) },
-            { "Modification Garage", Vector3.new(-10001.8, 11.1, -306.4) },
-            { "Dealer Stasiun (Spawn)", Vector3.new(-767.8, 8.1, -736.2) },
-        }
-        for _, loc in ipairs(presetLocations) do
-            addLoc(loc[1], loc[2])
-        end
-
-        -- Folder Job_Point (Courier, dll)
-        local jobPoint = workspace:FindFirstChild("Job_Point")
-        if jobPoint then
-            for _, child in ipairs(jobPoint:GetChildren()) do
-                addLoc("Job: " .. child.Name, getInstPos(child))
+        for _, loc in ipairs(MANUAL_LOCATIONS) do
+            if loc[1] and loc[1] ~= "" and loc[2] then
+                table.insert(list, { Name = loc[1], Pos = loc[2] })
             end
         end
-
-        -- Landmark / Bangunan / Folder umum di Workspace
-        local folderNames = {
-            "Locations", "Places", "Waypoints", "TeleportPoints", "Teleports",
-            "FastTravel", "Spawns", "JobPoints", "Destinations",
-        }
-        for _, fn in ipairs(folderNames) do
-            local folder = workspace:FindFirstChild(fn)
-            if folder then
-                for _, child in ipairs(folder:GetChildren()) do
-                    addLoc(child.Name, getInstPos(child))
-                end
-            end
-        end
-
-        local singleModels = {
-            { "ModificationGarage", "Bengkel / Modifikasi" },
-            { "Dealership", "Dealership" },
-            { "VEHICLE_DISPLAY_DEALER", "Dealer Kendaraan" },
-            { "BaristaJob", "Cafe Barista" },
-        }
-        for _, pair in ipairs(singleModels) do
-            local m = workspace:FindFirstChild(pair[1])
-            if m then
-                addLoc(pair[2], getInstPos(m))
-            end
-        end
-
-        -- Hanya BillboardGui penanda tempat/landmark di Workspace (seperti MOTORBIKE DEALER, dll.)
-        for _, desc in ipairs(workspace:GetDescendants()) do
-            if desc:IsA("BillboardGui") and desc.Parent and not desc:FindFirstAncestor("Players") then
-                local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
-                local txt = lbl and string.gsub(tostring(lbl.Text or ""), "^%s*(.-)%s*$", "%1") or ""
-                if txt ~= "" and #txt <= 40 then
-                    local low = string.lower(txt)
-                    if not low:find("member", 1, true)
-                        and not low:find("level", 1, true)
-                        and not low:find("rp.", 1, true)
-                        and not low:find("studs", 1, true)
-                        and not low:find("hp", 1, true)
-                        and not low:find("press", 1, true) then
-                        local pos = getInstPos(desc.Parent)
-                        if pos then
-                            addLoc(txt, pos)
-                        end
-                    end
-                end
-            end
-        end
-
-        table.sort(list, function(a, b)
-            return string.lower(a.Name) < string.lower(b.Name)
-        end)
         return list
     end
 
