@@ -5819,21 +5819,36 @@ end)
 
                     bv.Velocity = Vector3.zero
                     if stepConn then stepConn:Disconnect() end
+                    seat.Anchored = true
                     if arrived then
-                        local landHit = findGroundAt(seat.Position, seat.Position.Y, gp, 25, 100)
-                        if landHit and seat.Position.Y < landHit.Position.Y + clearance + 0.4 then
-                            local safePos = Vector3.new(seat.Position.X, landHit.Position.Y + clearance + 0.6, seat.Position.Z)
-                            teleportVehicleToSeatPos(vehicle, seat, char, safePos, nil)
+                        local landHit = findGroundAt(seat.Position, seat.Position.Y, gp, 35, 120)
+                        if landHit then
+                            local minSafeY = landHit.Position.Y + clearance + 1.2
+                            if seat.Position.Y < minSafeY then
+                                local safePos = Vector3.new(seat.Position.X, minSafeY, seat.Position.Z)
+                                teleportVehicleToSeatPos(vehicle, seat, char, safePos, nil)
+                            end
                         end
                     end
                     zeroModelPhysics(vehicle, char)
                     setNoclip(vehicle, false)
                     setNoclip(char, false)
+                    for _, partName in ipairs({ "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso", "Head" }) do
+                        local cp = char:FindFirstChild(partName)
+                        if cp and cp:IsA("BasePart") then
+                            cp.CanCollide = true
+                        end
+                    end
+                    local holdUntil = os.clock() + 0.25
+                    while state.running and os.clock() < holdUntil do
+                        bv.Velocity = Vector3.zero
+                        zeroModelPhysics(vehicle, char)
+                        RunService.Heartbeat:Wait()
+                    end
+                    seat.Anchored = false
                     bv:Destroy()
                     bg:Destroy()
-                    seat.AssemblyLinearVelocity = Vector3.zero
-                    seat.AssemblyAngularVelocity = Vector3.zero
-                    seat.Anchored = false
+                    zeroModelPhysics(vehicle, char)
 
                     if statusLbl and espCtx.tpToken == myToken then
                         statusLbl.Text = arrived
