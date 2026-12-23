@@ -1310,6 +1310,124 @@ end)
     espCtx.refreshTpPlayerList()
 end)()
 
+;(function()
+    local locCard = createCard(espPage, 146, "Teleport Lokasi Tempat Map Game ESP")
+    makeLabel(locCard, {
+        Text = "Teleport ke Tempat (Lokasi Game)",
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 12,
+        Size = UDim2.new(1, -28, 0, 18),
+        Position = UDim2.new(0, 14, 0, 8),
+    })
+
+    local locDropBtn = Instance.new("TextButton")
+    locDropBtn.Size = UDim2.new(1, -28, 0, 28)
+    locDropBtn.Position = UDim2.new(0, 14, 0, 30)
+    locDropBtn.BackgroundColor3 = THEME.Input
+    locDropBtn.Text = "Pilih Lokasi (Belum dipilih)   >"
+    locDropBtn.TextColor3 = THEME.Text
+    locDropBtn.Font = Enum.Font.GothamSemibold
+    locDropBtn.TextSize = 11
+    locDropBtn.Parent = locCard
+    addCorner(locDropBtn, 6)
+    addStroke(locDropBtn, THEME.Border, 1, 0.25)
+
+    local locListScroll = Instance.new("ScrollingFrame")
+    locListScroll.Size = UDim2.new(1, -28, 0, 128)
+    locListScroll.Position = UDim2.new(0, 14, 0, 62)
+    locListScroll.BackgroundColor3 = THEME.Input
+    locListScroll.BorderSizePixel = 0
+    locListScroll.ScrollBarThickness = 4
+    locListScroll.ScrollBarImageColor3 = THEME.Accent
+    locListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    locListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    locListScroll.Visible = false
+    locListScroll.Parent = locCard
+    addCorner(locListScroll, 6)
+    addStroke(locListScroll, THEME.Border, 1, 0.2)
+
+    local locListLayout = Instance.new("UIListLayout")
+    locListLayout.Padding = UDim.new(0, 4)
+    locListLayout.SortOrder = Enum.SortOrder.Name
+    locListLayout.Parent = locListScroll
+
+    local locListPad = Instance.new("UIPadding")
+    locListPad.PaddingTop = UDim.new(0, 5)
+    locListPad.PaddingBottom = UDim.new(0, 5)
+    locListPad.PaddingLeft = UDim.new(0, 5)
+    locListPad.PaddingRight = UDim.new(0, 5)
+    locListPad.Parent = locListScroll
+
+    local locExecBtn = Instance.new("TextButton")
+    locExecBtn.Size = UDim2.new(0.65, -14, 0, 30)
+    locExecBtn.Position = UDim2.new(0, 14, 0, 66)
+    locExecBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
+    locExecBtn.Text = "Teleport ke Lokasi"
+    locExecBtn.TextColor3 = THEME.Green
+    locExecBtn.Font = Enum.Font.GothamBold
+    locExecBtn.TextSize = 12
+    locExecBtn.Parent = locCard
+    addCorner(locExecBtn, 6)
+    addStroke(locExecBtn, THEME.Green, 1, 0.4)
+
+    local locRefreshBtn = Instance.new("TextButton")
+    locRefreshBtn.Size = UDim2.new(0.35, -18, 0, 30)
+    locRefreshBtn.Position = UDim2.new(0.65, 4, 0, 66)
+    locRefreshBtn.BackgroundColor3 = THEME.CardInner
+    locRefreshBtn.Text = "Scan"
+    locRefreshBtn.TextColor3 = THEME.Text
+    locRefreshBtn.Font = Enum.Font.GothamBold
+    locRefreshBtn.TextSize = 12
+    locRefreshBtn.Parent = locCard
+    addCorner(locRefreshBtn, 6)
+    addStroke(locRefreshBtn, THEME.Border, 1, 0.3)
+
+    local locStatusLbl = makeLabel(locCard, {
+        Text = "Status: Klik dropdown atau Scan untuk lihat daftar tempat",
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        Size = UDim2.new(1, -28, 0, 18),
+        Position = UDim2.new(0, 14, 0, 106),
+    })
+
+    espCtx.locExecBtn = locExecBtn
+    espCtx.locStatusLbl = locStatusLbl
+    espCtx.locListScroll = locListScroll
+
+    local function updateLocDropText()
+        local label = espCtx.selectedLoc and espCtx.selectedLoc.Name or "Belum dipilih"
+        locDropBtn.Text = string.format("Pilih Lokasi (%s)   %s", label, espCtx.locDropOpen and "v" or ">")
+    end
+
+    local function setLocDropdownOpen(open)
+        espCtx.locDropOpen = (open == true)
+        locListScroll.Visible = espCtx.locDropOpen
+        locCard.Size = UDim2.new(1, -6, 0, espCtx.locDropOpen and 278 or 146)
+        locExecBtn.Position = UDim2.new(0, 14, 0, espCtx.locDropOpen and 198 or 66)
+        locRefreshBtn.Position = UDim2.new(0.65, 4, 0, espCtx.locDropOpen and 198 or 66)
+        locStatusLbl.Position = UDim2.new(0, 14, 0, espCtx.locDropOpen and 238 or 106)
+        updateLocDropText()
+    end
+
+    espCtx.setLocDropdownOpen = setLocDropdownOpen
+    espCtx.updateLocDropText = updateLocDropText
+
+    locDropBtn.MouseButton1Click:Connect(function()
+        if not espCtx.locDropOpen and espCtx.refreshLocationList then
+            espCtx.refreshLocationList()
+        end
+        setLocDropdownOpen(not espCtx.locDropOpen)
+    end)
+
+    locRefreshBtn.MouseButton1Click:Connect(function()
+        if espCtx.refreshLocationList then
+            local count = espCtx.refreshLocationList()
+            locStatusLbl.Text = string.format("Ditemukan %d lokasi di game", count or 0)
+        end
+    end)
+end)()
+
 -- Settings Page
 local applyAntiAfk
 controls.antiAfk = createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", false, function(v)
@@ -5546,6 +5664,49 @@ end)
         end
     end))
 
+    local function teleportToWorldPos(destPos, label, statusLbl)
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or not root or hum.Health <= 0 then
+            if statusLbl then
+                statusLbl.Text = "Status: Karakter kamu belum siap"
+            end
+            return
+        end
+
+        if statusLbl then
+            statusLbl.Text = "Status: Teleport ke " .. tostring(label) .. "..."
+        end
+
+        task.spawn(function()
+            local seat = hum.SeatPart
+            if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
+                local vehicle = getVehicleRootModel(seat)
+                if vehicle and not isIgnoredWorldModel(vehicle) then
+                    local gp = buildGroundParams(vehicle, char)
+                    local clearance = measureSeatClearance(vehicle, seat)
+                    teleportVehicleSafeToXZ(seat, vehicle, char, destPos + Vector3.new(4, 0, 0), destPos, gp, clearance)
+                    seat.Anchored = false
+                    if statusLbl then
+                        statusLbl.Text = "Status: Berhasil teleport (kendaraan) ke " .. tostring(label)
+                    end
+                    return
+                end
+            end
+
+            if hum.SeatPart then
+                hum.Sit = false
+                task.wait(0.15)
+            end
+            local gp = buildGroundParams(nil, char)
+            teleportFootSafeToXZ(char, hum, root, destPos + Vector3.new(0, 0, 3), destPos, gp)
+            if statusLbl then
+                statusLbl.Text = "Status: Berhasil teleport ke " .. tostring(label)
+            end
+        end)
+    end
+
     local function teleportToTargetPlayer(plr)
         if not plr or not plr.Parent then
             espCtx.tpStatusLbl.Text = "Status: Player target tidak valid / sudah keluar"
@@ -5557,40 +5718,7 @@ end)
             espCtx.tpStatusLbl.Text = "Status: Karakter " .. plr.Name .. " belum termuat"
             return
         end
-
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        if not char or not hum or not root or hum.Health <= 0 then
-            espCtx.tpStatusLbl.Text = "Status: Karakter kamu belum siap"
-            return
-        end
-
-        local destPos = targetRoot.Position
-        espCtx.tpStatusLbl.Text = "Status: Teleport ke " .. plr.Name .. "..."
-
-        task.spawn(function()
-            local seat = hum.SeatPart
-            if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
-                local vehicle = getVehicleRootModel(seat)
-                if vehicle and not isIgnoredWorldModel(vehicle) then
-                    local gp = buildGroundParams(vehicle, char)
-                    local clearance = measureSeatClearance(vehicle, seat)
-                    teleportVehicleSafeToXZ(seat, vehicle, char, destPos + Vector3.new(4, 0, 0), destPos, gp, clearance)
-                    seat.Anchored = false
-                    espCtx.tpStatusLbl.Text = "Status: Berhasil teleport (kendaraan) ke " .. plr.Name
-                    return
-                end
-            end
-
-            if hum.SeatPart then
-                hum.Sit = false
-                task.wait(0.15)
-            end
-            local gp = buildGroundParams(nil, char)
-            teleportFootSafeToXZ(char, hum, root, destPos + Vector3.new(0, 0, 3), destPos, gp)
-            espCtx.tpStatusLbl.Text = "Status: Berhasil teleport ke " .. plr.Name
-        end)
+        teleportToWorldPos(targetRoot.Position, plr.Name, espCtx.tpStatusLbl)
     end
 
     espCtx.tpExecBtn.MouseButton1Click:Connect(function()
@@ -5600,6 +5728,144 @@ end)
         end
         teleportToTargetPlayer(espCtx.selectedTpPlayer)
     end)
+
+    local function getInstPos(inst)
+        if not inst then return nil end
+        if inst:IsA("BasePart") then return inst.Position end
+        if inst:IsA("Attachment") then return inst.WorldPosition end
+        if inst:IsA("Vector3Value") then return inst.Value end
+        if inst:IsA("CFrameValue") then return inst.Value.Position end
+        if inst:IsA("Model") then
+            if inst.PrimaryPart then return inst.PrimaryPart.Position end
+            local bp = inst:FindFirstChildWhichIsA("BasePart", true)
+            if bp then return bp.Position end
+        end
+        return nil
+    end
+
+    local function scanGameLocations()
+        local list = {}
+        local function addLoc(name, pos)
+            if not name or name == "" or not pos then return end
+            for _, item in ipairs(list) do
+                if (item.Pos - pos).Magnitude < 25 then
+                    return
+                end
+            end
+            table.insert(list, { Name = name, Pos = pos })
+        end
+
+        -- Lokasi tetap yang sudah diketahui
+        addLoc("Cafe Barista", Vector3.new(-5000.0, 5.3, -755.0))
+
+        -- Folder Job_Point (Courier, dll)
+        local jobPoint = workspace:FindFirstChild("Job_Point")
+        if jobPoint then
+            for _, child in ipairs(jobPoint:GetChildren()) do
+                addLoc("Job: " .. child.Name, getInstPos(child))
+            end
+        end
+
+        -- Landmark / Bangunan / Folder umum di Workspace
+        local folderNames = {
+            "Locations", "Places", "Waypoints", "TeleportPoints", "Teleports",
+            "FastTravel", "Spawns", "JobPoints", "Destinations",
+        }
+        for _, fn in ipairs(folderNames) do
+            local folder = workspace:FindFirstChild(fn)
+            if folder then
+                for _, child in ipairs(folder:GetChildren()) do
+                    addLoc(child.Name, getInstPos(child))
+                end
+            end
+        end
+
+        local singleModels = {
+            { "ModificationGarage", "Bengkel / Modifikasi" },
+            { "Dealership", "Dealership" },
+            { "VEHICLE_DISPLAY_DEALER", "Dealer Kendaraan" },
+            { "BaristaJob", "Cafe Barista" },
+        }
+        for _, pair in ipairs(singleModels) do
+            local m = workspace:FindFirstChild(pair[1])
+            if m then
+                addLoc(pair[2], getInstPos(m))
+            end
+        end
+
+        -- SpawnLocation & BillboardGui penanda tempat di Workspace
+        for _, desc in ipairs(workspace:GetDescendants()) do
+            if desc:IsA("SpawnLocation") then
+                addLoc("Spawn: " .. desc.Name, desc.Position)
+            elseif desc:IsA("BillboardGui") and desc.Parent and desc.Parent:IsA("BasePart") then
+                local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
+                local txt = lbl and string.gsub(tostring(lbl.Text or ""), "^%s*(.-)%s*$", "%1") or ""
+                if txt ~= "" and #txt <= 36 and not desc:FindFirstAncestor("Players") then
+                    local low = string.lower(txt)
+                    if not low:find("member", 1, true) and not low:find("rp", 1, true) and not low:find("level", 1, true) then
+                        addLoc(txt, desc.Parent.Position)
+                    end
+                end
+            end
+        end
+
+        table.sort(list, function(a, b)
+            return string.lower(a.Name) < string.lower(b.Name)
+        end)
+        return list
+    end
+
+    espCtx.refreshLocationList = function()
+        local scroll = espCtx.locListScroll
+        if not scroll then return 0 end
+        for _, ch in ipairs(scroll:GetChildren()) do
+            if ch:IsA("TextButton") then
+                ch:Destroy()
+            end
+        end
+
+        local locations = scanGameLocations()
+        for idx, loc in ipairs(locations) do
+            local rowBtn = Instance.new("TextButton")
+            rowBtn.Name = string.format("%03d_%s", idx, loc.Name)
+            rowBtn.Size = UDim2.new(1, 0, 0, 24)
+            rowBtn.BackgroundColor3 = THEME.CardInner
+            rowBtn.Text = "  " .. loc.Name
+            rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+            rowBtn.TextColor3 = THEME.Text
+            rowBtn.Font = Enum.Font.GothamSemibold
+            rowBtn.TextSize = 11
+            rowBtn.TextTruncate = Enum.TextTruncate.AtEnd
+            rowBtn.Parent = scroll
+            addCorner(rowBtn, 5)
+            addStroke(rowBtn, THEME.Border, 1, 0.3)
+            rowBtn.MouseButton1Click:Connect(function()
+                espCtx.selectedLoc = loc
+                if espCtx.setLocDropdownOpen then
+                    espCtx.setLocDropdownOpen(false)
+                end
+                if espCtx.locStatusLbl then
+                    espCtx.locStatusLbl.Text = string.format("Lokasi dipilih: %s (%d, %d, %d)", loc.Name, math.floor(loc.Pos.X), math.floor(loc.Pos.Y), math.floor(loc.Pos.Z))
+                end
+            end)
+        end
+        if espCtx.updateLocDropText then
+            espCtx.updateLocDropText()
+        end
+        return #locations
+    end
+
+    if espCtx.locExecBtn then
+        espCtx.locExecBtn.MouseButton1Click:Connect(function()
+            if not espCtx.selectedLoc then
+                espCtx.locStatusLbl.Text = "Status: Pilih lokasi dulu di dropdown!"
+                return
+            end
+            teleportToWorldPos(espCtx.selectedLoc.Pos, espCtx.selectedLoc.Name, espCtx.locStatusLbl)
+        end)
+    end
+
+    espCtx.refreshLocationList()
 end)()
 
 -- =========================================================================
