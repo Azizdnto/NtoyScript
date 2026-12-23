@@ -5892,7 +5892,6 @@ end)
                     zeroModelPhysics(vehicle, char)
                     RunService.Heartbeat:Wait()
                 end
-                seat.Anchored = false
                 bv:Destroy()
                 bg:Destroy()
                 zeroModelPhysics(vehicle, char)
@@ -5902,9 +5901,29 @@ end)
                     endRoot.AssemblyLinearVelocity = Vector3.zero
                 end
 
+                if arrived then
+                    -- Tahan posisi aman (seat.Anchored = true) persis seperti Pickup agar tidak tenggelam di lantai bangunan,
+                    -- lalu otomatis lepas begitu pemain tekan gas/belok atau turun dari motor.
+                    seat.Anchored = true
+                    task.spawn(function()
+                        while espCtx.tpToken == myToken and state.running and seat and seat.Parent do
+                            if not hum or not hum.Parent or hum.SeatPart ~= seat or seat.Throttle ~= 0 or seat.Steer ~= 0 then
+                                break
+                            end
+                            task.wait(0.05)
+                        end
+                        if seat and seat.Parent then
+                            seat.Anchored = false
+                            zeroModelPhysics(vehicle, char)
+                        end
+                    end)
+                else
+                    seat.Anchored = false
+                end
+
                 if statusLbl and espCtx.tpToken == myToken then
                     statusLbl.Text = arrived
-                        and ("Status: Sampai di " .. tostring(label) .. " (kendaraan)")
+                        and ("Status: Sampai di " .. tostring(label) .. " (gas/turun untuk lepas)")
                         or ("Status: Perjalanan ke " .. tostring(label) .. " dihentikan")
                 end
                 return
