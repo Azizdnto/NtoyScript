@@ -5850,15 +5850,16 @@ end)
                 bv.Velocity = Vector3.zero
 
                 if arrived then
-                    local settleHit = findGroundAt(seat.Position, seat.Position.Y, gp, 12, 100)
+                    local rayRefY = math.max(seat.Position.Y, targetPos.Y) + 8
+                    local settleHit = findGroundAt(seat.Position, rayRefY, gp, 12, 100)
                     if not settleHit then
                         pcall(function()
                             LocalPlayer:RequestStreamAroundAsync(seat.Position)
                         end)
-                        settleHit = findGroundAt(seat.Position, seat.Position.Y, gp, 12, 100)
+                        settleHit = findGroundAt(seat.Position, rayRefY, gp, 12, 100)
                     end
                     if settleHit then
-                        local targetY = settleHit.Position.Y + clearance + 0.45
+                        local targetY = settleHit.Position.Y + clearance + 1.0
                         local alignEnd = os.clock() + 1.0
                         while state.running and os.clock() < alignEnd do
                             local dy = targetY - seat.Position.Y
