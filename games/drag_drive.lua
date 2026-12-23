@@ -1159,7 +1159,7 @@ controls.espPlayers = createToggle(espPage, "ESP Player (Seluruh Server)", "Tamp
     end
 end)
 
-(function()
+;(function()
     local tpCard = createCard(espPage, 146, "Teleport Player Target ESP Server")
     makeLabel(tpCard, {
         Text = "Teleport ke Player Target",
@@ -5416,7 +5416,7 @@ end)
 -- =========================================================================
 -- ESP Player (Server) & Teleport ke Player Target
 -- =========================================================================
-(function()
+;(function()
     local espFolder = Instance.new("Folder")
     espFolder.Name = "NtoyScript_ESP"
     espFolder.Parent = screenGui
@@ -5605,7 +5605,7 @@ end)()
 -- =========================================================================
 -- Auto Disconnect Saat Owner / Moderator / Staff / Akses Ban Terdeteksi
 -- =========================================================================
-(function()
+;(function()
 local staffLeaveTriggered = false
 local STAFF_KEYWORDS = {
     "owner", "co-owner", "coowner", "founder", "creator",
