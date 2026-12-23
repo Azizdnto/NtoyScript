@@ -5758,9 +5758,33 @@ end)
 
                 while espCtx.tpToken == myToken and state.running and hum.Parent and seat.Parent and hum.Health > 0 and os.clock() < deadline do
                     if hum.SeatPart ~= seat then
-                        pcall(function() seat:Sit(hum) end)
-                        task.wait(0.1)
-                        if hum.SeatPart ~= seat then break end
+                        bv.Velocity = Vector3.zero
+                        zeroModelPhysics(vehicle, char)
+                        seat.Anchored = true
+                        local recovered = false
+                        local recoverEnd = os.clock() + 0.8
+                        while espCtx.tpToken == myToken and state.running and hum.Health > 0 and seat.Parent and os.clock() < recoverEnd do
+                            if hum.SeatPart == seat then
+                                recovered = true
+                                break
+                            end
+                            if hum.SeatPart and hum.SeatPart ~= seat then
+                                hum.Sit = false
+                                task.wait(0.05)
+                            end
+                            local r = char and char:FindFirstChild("HumanoidRootPart")
+                            if r then
+                                r.AssemblyLinearVelocity = Vector3.zero
+                                r.AssemblyAngularVelocity = Vector3.zero
+                                r.CFrame = seat.CFrame + Vector3.new(0, 1.2, 0)
+                            end
+                            pcall(function() seat:Sit(hum) end)
+                            task.wait(0.08)
+                        end
+                        seat.Anchored = false
+                        if not recovered and hum.SeatPart ~= seat then
+                            break
+                        end
                     end
                     local curPos = seat.Position
                     local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
@@ -5776,17 +5800,36 @@ end)
                     local moveSpeed = (horizDist <= 15) and 12 or 18
 
                     local underHit = findGroundAt(curPos, curPos.Y, gp, 6, 22)
-                    local vy = 0
-                    if underHit then
+                    if not underHit then
+                        bv.Velocity = Vector3.zero
+                        zeroModelPhysics(vehicle, char)
+                        seat.Anchored = true
+                        requestForwardStream(curPos, dirXZ)
+                        local bridgeHit = findForwardGround(curPos, dirXZ, gp, 6, math.min(horizDist, 280), 8, 35, 150, true)
+                        if not bridgeHit and horizDist <= 45 then
+                            bridgeHit = findGroundAt(targetPos, targetPos.Y, gp, 12, 60)
+                        end
+                        if bridgeHit then
+                            local tpY = bridgeHit.Position.Y + clearance + 0.25
+                            teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(bridgeHit.Position.X, tpY, bridgeHit.Position.Z), dirXZ)
+                            seat.Anchored = false
+                        else
+                            if statusLbl then
+                                statusLbl.Text = "Status: Menunggu jalan termuat..."
+                            end
+                            task.wait(0.18)
+                        end
+                    else
+                        seat.Anchored = false
                         local aheadGround = findGroundAt(curPos + dirXZ * 6, curPos.Y, gp, 6, 24)
                         if aheadGround and aheadGround.Position.Y > underHit.Position.Y + 2.5 then
                             aheadGround = nil
                         end
                         local groundY = aheadGround and math.max(underHit.Position.Y, aheadGround.Position.Y) or underHit.Position.Y
                         local desiredY = groundY + clearance
-                        vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+                        local vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+                        bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
                     end
-                    bv.Velocity = Vector3.new(dirXZ.X * moveSpeed, vy, dirXZ.Z * moveSpeed)
 
                     if statusLbl then
                         statusLbl.Text = string.format("Status: Menuju %s (%d studs)", tostring(label), math.floor(horizDist))
@@ -5808,6 +5851,12 @@ end)
 
                 if arrived then
                     local settleHit = findGroundAt(seat.Position, seat.Position.Y, gp, 12, 100)
+                    if not settleHit then
+                        pcall(function()
+                            LocalPlayer:RequestStreamAroundAsync(seat.Position)
+                        end)
+                        settleHit = findGroundAt(seat.Position, seat.Position.Y, gp, 12, 100)
+                    end
                     if settleHit then
                         local targetY = settleHit.Position.Y + clearance + 0.45
                         local alignEnd = os.clock() + 1.0
