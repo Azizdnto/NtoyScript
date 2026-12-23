@@ -876,6 +876,13 @@ local goRideGroup = createDropdownGroup(farmPage, "GoRide (RideGO)", "Auto selec
 local rideStatusLbl
 controls.autoRideGo = createToggle(goRideGroup.Body, "Auto RideGO (Full 1-7 Otomatis)", "Pilih job, Go Online, spawn/naik motor, Accept, Pickup, Dropoff & Anti-Void", false, function(v)
     state.autoRideGo = v
+    if v and not state.autoRejoin then
+        if controls.autoRejoin and type(controls.autoRejoin.Set) == "function" then
+            controls.autoRejoin.Set(true)
+        else
+            state.autoRejoin = true
+        end
+    end
     if rideStatusLbl then
         rideStatusLbl.Text = v and "Status: Memulai Auto RideGO..." or "Status: Auto RideGO berhenti"
     end
@@ -996,6 +1003,13 @@ local courierGroup = createDropdownGroup(farmPage, "Courier (Paket)", "Auto pili
 local courierStatusLbl
 controls.autoCourier = createToggle(courierGroup.Body, "Auto Courier (Tanpa Kendaraan)", "Pilih team Courier, teleport ke Take Packages & antar paket ke tujuan", false, function(v)
     state.autoCourier = v
+    if v and not state.autoRejoin then
+        if controls.autoRejoin and type(controls.autoRejoin.Set) == "function" then
+            controls.autoRejoin.Set(true)
+        else
+            state.autoRejoin = true
+        end
+    end
     if courierStatusLbl then
         courierStatusLbl.Text = v and "Status: Memulai Auto Courier..." or "Status: Auto Courier berhenti"
     end
