@@ -2291,8 +2291,9 @@ end
 -- Step 5 & 6 helper: Deteksi fase Pickup vs Dropoff (hindari false-match header statis "DROP-OFF" & penumpang lama)
 local function isPassengerInVehicleSeat2(vehicle, driverSeat)
     if not vehicle then return false end
+    local myHum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     for _, desc in ipairs(vehicle:GetDescendants()) do
-        if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and desc ~= driverSeat and isPassengerSeat(desc) and desc.Occupant ~= nil then
+        if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and desc ~= driverSeat and desc.Occupant ~= nil and desc.Occupant ~= myHum then
             return true
         end
     end
@@ -2311,9 +2312,14 @@ local function getMissionPhase(app, guideTarget, seat)
         for _, inst in ipairs(app:GetDescendants()) do
             if inst:IsA("TextLabel") and inst.Visible and type(inst.Text) == "string" then
                 local lt = string.lower(inst.Text)
-                if lt:find("picking up") or lt:find("menjemput") then
+                if lt:find("picking up", 1, true) or lt:find("menjemput", 1, true)
+                    or lt:find("jemput ", 1, true) or lt:find("to passenger", 1, true)
+                    or lt:find("ke penumpang", 1, true) then
                     return "pickup"
-                elseif lt:find("dropping off") or lt:find("mengantar") or lt:find("menurunkan") then
+                elseif lt:find("dropping off", 1, true) or lt:find("mengantar", 1, true)
+                    or lt:find("menurunkan", 1, true) or lt:find("antar ", 1, true)
+                    or lt:find("turunkan", 1, true) or lt:find("to destination", 1, true)
+                    or lt:find("ke tujuan", 1, true) or lt:find("menuju tujuan", 1, true) then
                     sawDroppingOff = true
                 end
             end
@@ -2321,7 +2327,7 @@ local function getMissionPhase(app, guideTarget, seat)
         if sawDroppingOff then
             local passenger = getPassengerModel()
             local pPart = passenger and (passenger.PrimaryPart or passenger:FindFirstChildWhichIsA("BasePart"))
-            if pPart and seat and (pPart.Position - seat.Position).Magnitude <= 14 then
+            if not passenger or (pPart and seat and (pPart.Position - seat.Position).Magnitude <= 18) then
                 return "dropoff"
             end
         end
@@ -3618,7 +3624,8 @@ local function handleBaristaUiPopups()
 
     local SAFE_WORDS = {
         "done", "serve", "brew", "make", "finish", "complete",
-        "confirm", "collect", "claim", "got it", "gotit", "continue", "ok", "start"
+        "confirm", "collect", "claim", "got it", "gotit", "continue", "ok", "start",
+        "selesai", "sajikan", "seduh", "buat", "konfirmasi", "ambil", "klaim", "mengerti", "lanjut", "oke", "mulai",
     }
 
     for _, gui in ipairs(pGui:GetChildren()) do
@@ -3629,7 +3636,8 @@ local function handleBaristaUiPopups()
                     if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
                         local txt = desc:IsA("TextButton") and string.lower(desc.Text) or string.lower(desc.Name)
                         local nameL = string.lower(desc.Name)
-                        if not txt:find("close") and not txt:find("cancel") and not txt:find("end") and not txt:find("quit") and not txt:find("exit") then
+                        if not txt:find("close") and not txt:find("cancel") and not txt:find("end") and not txt:find("quit") and not txt:find("exit")
+                            and not txt:find("tutup") and not txt:find("batal") and not txt:find("keluar") then
                             for _, kw in ipairs(SAFE_WORDS) do
                                 if txt:find(kw, 1, true) or nameL:find(kw, 1, true) then
                                     lastBaristaUiAt = os.clock()
@@ -3805,7 +3813,8 @@ task.spawn(function()
 
                 if startPrompt and startPrompt.Enabled then
                     local actLower = string.lower(startPrompt.ActionText or "")
-                    if actLower:find("start") and not actLower:find("end") and not actLower:find("stop") then
+                    if (actLower:find("start") or actLower:find("mulai"))
+                        and not actLower:find("end") and not actLower:find("stop") and not actLower:find("berhenti") then
                         runBaristaPromptTask(startPrompt, "Jalan ke Start Shift")
                         return
                     end
@@ -4008,7 +4017,9 @@ local function findCourierTargetPos(originPos)
             local act = string.lower(inst.ActionText or "")
             local objTxt = string.lower(inst.ObjectText or "")
             if full:find("courier", 1, true) or full:find("parcel", 1, true) or full:find("delivery", 1, true) or full:find("paket", 1, true)
-                or act:find("take package", 1, true) or act:find("package", 1, true) or objTxt:find("start job", 1, true) then
+                or full:find("kurir", 1, true) or act:find("take package", 1, true) or act:find("package", 1, true)
+                or act:find("ambil", 1, true) or act:find("paket", 1, true) or objTxt:find("start job", 1, true)
+                or objTxt:find("mulai", 1, true) then
                 local p = inst.Parent
                 local pos = (p and p:IsA("BasePart") and p.Position) or (p and p:IsA("Attachment") and p.WorldPosition)
                 if pos then
@@ -4032,9 +4043,10 @@ local function findNearbyCourierPrompt(originPos, maxDist)
                     local full = string.lower(inst:GetFullName())
                     local act = string.lower(inst.ActionText or "")
                     local objTxt = string.lower(inst.ObjectText or "")
-                    if full:find("courier", 1, true) or full:find("delivery", 1, true) or full:find("job_point", 1, true)
+                    if full:find("courier", 1, true) or full:find("delivery", 1, true) or full:find("job_point", 1, true) or full:find("kurir", 1, true)
                         or act:find("take", 1, true) or act:find("package", 1, true) or act:find("deliver", 1, true)
-                        or objTxt:find("start job", 1, true) or objTxt:find("courier", 1, true) then
+                        or act:find("ambil", 1, true) or act:find("paket", 1, true) or act:find("antar", 1, true)
+                        or objTxt:find("start job", 1, true) or objTxt:find("mulai", 1, true) or objTxt:find("courier", 1, true) or objTxt:find("kurir", 1, true) then
                         bestD = d
                         bestPrompt = inst
                     end
