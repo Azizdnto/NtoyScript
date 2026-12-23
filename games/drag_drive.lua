@@ -5709,6 +5709,22 @@ end)
                     local targetPos = destPos + Vector3.new(4, 0, 0)
                     seat.Anchored = false
 
+                    local startHoriz = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
+                    if startHoriz > 110 then
+                        local dirToDest = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Unit
+                        local prePos = Vector3.new(
+                            targetPos.X - dirToDest.X * 100,
+                            targetPos.Y,
+                            targetPos.Z - dirToDest.Z * 100
+                        )
+                        if statusLbl then
+                            statusLbl.Text = "Status: Teleport ke 100 studs sebelum " .. tostring(label) .. "..."
+                        end
+                        teleportVehicleSafeToXZ(seat, vehicle, char, prePos, targetPos, gp, clearance)
+                        task.wait(0.25)
+                        seat.Anchored = false
+                    end
+
                     local bv = Instance.new("BodyVelocity")
                     bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
                     bv.Velocity = Vector3.zero
@@ -5820,6 +5836,21 @@ end)
 
             local gp = buildGroundParams(nil, char)
             local targetPos = destPos + Vector3.new(0, 0, 3)
+
+            local startHoriz = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+            if startHoriz > 110 then
+                local dirToDest = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Unit
+                local prePos = Vector3.new(
+                    targetPos.X - dirToDest.X * 100,
+                    targetPos.Y,
+                    targetPos.Z - dirToDest.Z * 100
+                )
+                if statusLbl then
+                    statusLbl.Text = "Status: Teleport ke 100 studs sebelum " .. tostring(label) .. "..."
+                end
+                teleportFootSafeToXZ(char, hum, root, prePos, targetPos, gp)
+                task.wait(0.25)
+            end
 
             local bv = Instance.new("BodyVelocity")
             bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
