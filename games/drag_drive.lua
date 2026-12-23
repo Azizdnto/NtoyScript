@@ -6050,8 +6050,27 @@ end)
             table.insert(list, { Name = name, Pos = pos })
         end
 
-        -- Lokasi tetap yang sudah diketahui
-        addLoc("Cafe Barista", Vector3.new(-5000.0, 5.3, -755.0))
+        -- Daftar lokasi utama dari peta & hasil scan Workspace
+        local presetLocations = {
+            { "Cafe Barista", Vector3.new(-5000.0, 5.3, -755.0) },
+            { "Cafe (V1)", Vector3.new(246.5, 18.8, -730.9) },
+            { "Yahamax Dealer", Vector3.new(706.0, 26.7, -755.8) },
+            { "Pos Polisi Karangasem", Vector3.new(-8269.5, 7.7, -4121.9) },
+            { "Ngopi Cafe (Karangasem)", Vector3.new(-8286.0, 8.1, -3649.3) },
+            { "Restaurant KFC Pondok Bambu", Vector3.new(1360.0, 4.6, -3960.0) },
+            { "Solo Grand Mall", Vector3.new(4331.9, 2.5, -533.3) },
+            { "Cafe Lettsee", Vector3.new(8410.9, 33.9, -730.3) },
+            { "Hando Dealer (CRF150L)", Vector3.new(-5980.2, 5.4, -3905.6) },
+            { "Hando Dealer (Vario 160)", Vector3.new(-5005.2, 3.2, -5366.1) },
+            { "Dealer CBR250R", Vector3.new(-3973.4, 25.0, -7861.0) },
+            { "Kawzaki Dealer (Ninja 250)", Vector3.new(-9493.2, 8.2, 920.9) },
+            { "Board Drag Race", Vector3.new(-9098.9, 5.9, 832.6) },
+            { "Modification Garage", Vector3.new(-10001.8, 11.1, -306.4) },
+            { "Dealer Stasiun (Spawn)", Vector3.new(-767.8, 8.1, -736.2) },
+        }
+        for _, loc in ipairs(presetLocations) do
+            addLoc(loc[1], loc[2])
+        end
 
         -- Folder Job_Point (Courier, dll)
         local jobPoint = workspace:FindFirstChild("Job_Point")
