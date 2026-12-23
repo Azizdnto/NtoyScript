@@ -1151,6 +1151,7 @@ vehicleStatusLbl = makeLabel(actionCard, {
 
 -- ESP & Player Teleport Page Controls
 local applyEspPlayers
+local espCtx = {}
 controls.espPlayers = createToggle(espPage, "ESP Player (Seluruh Server)", "Tampilkan highlight, nama & jarak seluruh player yang ada di server", false, function(v)
     state.espPlayers = v
     if applyEspPlayers then
@@ -1158,153 +1159,156 @@ controls.espPlayers = createToggle(espPage, "ESP Player (Seluruh Server)", "Tamp
     end
 end)
 
-local selectedTpPlayer = nil
-local tpDropOpen = false
-local tpCard = createCard(espPage, 146, "Teleport Player Target ESP Server")
-makeLabel(tpCard, {
-    Text = "Teleport ke Player Target",
-    Font = Enum.Font.GothamSemibold,
-    TextSize = 12,
-    Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 8),
-})
+do
+    local tpCard = createCard(espPage, 146, "Teleport Player Target ESP Server")
+    makeLabel(tpCard, {
+        Text = "Teleport ke Player Target",
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 12,
+        Size = UDim2.new(1, -28, 0, 18),
+        Position = UDim2.new(0, 14, 0, 8),
+    })
 
-local tpDropBtn = Instance.new("TextButton")
-tpDropBtn.Size = UDim2.new(1, -28, 0, 28)
-tpDropBtn.Position = UDim2.new(0, 14, 0, 30)
-tpDropBtn.BackgroundColor3 = THEME.Input
-tpDropBtn.Text = "Pilih Target Player (Belum dipilih)   >"
-tpDropBtn.TextColor3 = THEME.Text
-tpDropBtn.Font = Enum.Font.GothamSemibold
-tpDropBtn.TextSize = 11
-tpDropBtn.Parent = tpCard
-addCorner(tpDropBtn, 6)
-addStroke(tpDropBtn, THEME.Border, 1, 0.25)
+    local tpDropBtn = Instance.new("TextButton")
+    tpDropBtn.Size = UDim2.new(1, -28, 0, 28)
+    tpDropBtn.Position = UDim2.new(0, 14, 0, 30)
+    tpDropBtn.BackgroundColor3 = THEME.Input
+    tpDropBtn.Text = "Pilih Target Player (Belum dipilih)   >"
+    tpDropBtn.TextColor3 = THEME.Text
+    tpDropBtn.Font = Enum.Font.GothamSemibold
+    tpDropBtn.TextSize = 11
+    tpDropBtn.Parent = tpCard
+    addCorner(tpDropBtn, 6)
+    addStroke(tpDropBtn, THEME.Border, 1, 0.25)
 
-local tpListScroll = Instance.new("ScrollingFrame")
-tpListScroll.Size = UDim2.new(1, -28, 0, 108)
-tpListScroll.Position = UDim2.new(0, 14, 0, 62)
-tpListScroll.BackgroundColor3 = THEME.Input
-tpListScroll.BorderSizePixel = 0
-tpListScroll.ScrollBarThickness = 4
-tpListScroll.ScrollBarImageColor3 = THEME.Accent
-tpListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-tpListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-tpListScroll.Visible = false
-tpListScroll.Parent = tpCard
-addCorner(tpListScroll, 6)
-addStroke(tpListScroll, THEME.Border, 1, 0.2)
+    local tpListScroll = Instance.new("ScrollingFrame")
+    tpListScroll.Size = UDim2.new(1, -28, 0, 108)
+    tpListScroll.Position = UDim2.new(0, 14, 0, 62)
+    tpListScroll.BackgroundColor3 = THEME.Input
+    tpListScroll.BorderSizePixel = 0
+    tpListScroll.ScrollBarThickness = 4
+    tpListScroll.ScrollBarImageColor3 = THEME.Accent
+    tpListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    tpListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    tpListScroll.Visible = false
+    tpListScroll.Parent = tpCard
+    addCorner(tpListScroll, 6)
+    addStroke(tpListScroll, THEME.Border, 1, 0.2)
 
-local tpListLayout = Instance.new("UIListLayout")
-tpListLayout.Padding = UDim.new(0, 4)
-tpListLayout.SortOrder = Enum.SortOrder.Name
-tpListLayout.Parent = tpListScroll
+    local tpListLayout = Instance.new("UIListLayout")
+    tpListLayout.Padding = UDim.new(0, 4)
+    tpListLayout.SortOrder = Enum.SortOrder.Name
+    tpListLayout.Parent = tpListScroll
 
-local tpListPad = Instance.new("UIPadding")
-tpListPad.PaddingTop = UDim.new(0, 5)
-tpListPad.PaddingBottom = UDim.new(0, 5)
-tpListPad.PaddingLeft = UDim.new(0, 5)
-tpListPad.PaddingRight = UDim.new(0, 5)
-tpListPad.Parent = tpListScroll
+    local tpListPad = Instance.new("UIPadding")
+    tpListPad.PaddingTop = UDim.new(0, 5)
+    tpListPad.PaddingBottom = UDim.new(0, 5)
+    tpListPad.PaddingLeft = UDim.new(0, 5)
+    tpListPad.PaddingRight = UDim.new(0, 5)
+    tpListPad.Parent = tpListScroll
 
-local tpExecBtn = Instance.new("TextButton")
-tpExecBtn.Size = UDim2.new(0.65, -14, 0, 30)
-tpExecBtn.Position = UDim2.new(0, 14, 0, 66)
-tpExecBtn.BackgroundColor3 = THEME.AccentDark
-tpExecBtn.Text = "Teleport ke Player"
-tpExecBtn.TextColor3 = THEME.Accent
-tpExecBtn.Font = Enum.Font.GothamBold
-tpExecBtn.TextSize = 12
-tpExecBtn.Parent = tpCard
-addCorner(tpExecBtn, 6)
-addStroke(tpExecBtn, THEME.Accent, 1, 0.3)
+    local tpExecBtn = Instance.new("TextButton")
+    tpExecBtn.Size = UDim2.new(0.65, -14, 0, 30)
+    tpExecBtn.Position = UDim2.new(0, 14, 0, 66)
+    tpExecBtn.BackgroundColor3 = THEME.AccentDark
+    tpExecBtn.Text = "Teleport ke Player"
+    tpExecBtn.TextColor3 = THEME.Accent
+    tpExecBtn.Font = Enum.Font.GothamBold
+    tpExecBtn.TextSize = 12
+    tpExecBtn.Parent = tpCard
+    addCorner(tpExecBtn, 6)
+    addStroke(tpExecBtn, THEME.Accent, 1, 0.3)
 
-local tpRefreshBtn = Instance.new("TextButton")
-tpRefreshBtn.Size = UDim2.new(0.35, -18, 0, 30)
-tpRefreshBtn.Position = UDim2.new(0.65, 4, 0, 66)
-tpRefreshBtn.BackgroundColor3 = THEME.CardInner
-tpRefreshBtn.Text = "Refresh"
-tpRefreshBtn.TextColor3 = THEME.Text
-tpRefreshBtn.Font = Enum.Font.GothamBold
-tpRefreshBtn.TextSize = 12
-tpRefreshBtn.Parent = tpCard
-addCorner(tpRefreshBtn, 6)
-addStroke(tpRefreshBtn, THEME.Border, 1, 0.3)
+    local tpRefreshBtn = Instance.new("TextButton")
+    tpRefreshBtn.Size = UDim2.new(0.35, -18, 0, 30)
+    tpRefreshBtn.Position = UDim2.new(0.65, 4, 0, 66)
+    tpRefreshBtn.BackgroundColor3 = THEME.CardInner
+    tpRefreshBtn.Text = "Refresh"
+    tpRefreshBtn.TextColor3 = THEME.Text
+    tpRefreshBtn.Font = Enum.Font.GothamBold
+    tpRefreshBtn.TextSize = 12
+    tpRefreshBtn.Parent = tpCard
+    addCorner(tpRefreshBtn, 6)
+    addStroke(tpRefreshBtn, THEME.Border, 1, 0.3)
 
-local tpStatusLbl = makeLabel(tpCard, {
-    Text = "Status: Pilih player di dropdown lalu klik Teleport",
-    TextColor3 = THEME.Muted,
-    Font = Enum.Font.Gotham,
-    TextSize = 11,
-    Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 106),
-})
+    local tpStatusLbl = makeLabel(tpCard, {
+        Text = "Status: Pilih player di dropdown lalu klik Teleport",
+        TextColor3 = THEME.Muted,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        Size = UDim2.new(1, -28, 0, 18),
+        Position = UDim2.new(0, 14, 0, 106),
+    })
 
-local function updateTpDropButtonText()
-    local label = (selectedTpPlayer and selectedTpPlayer.Parent) and selectedTpPlayer.Name or "Belum dipilih"
-    tpDropBtn.Text = string.format("Pilih Target Player (%s)   %s", label, tpDropOpen and "v" or ">")
-end
+    espCtx.tpExecBtn = tpExecBtn
+    espCtx.tpStatusLbl = tpStatusLbl
 
-local function setTpDropdownOpen(open)
-    tpDropOpen = (open == true)
-    tpListScroll.Visible = tpDropOpen
-    tpCard.Size = UDim2.new(1, -6, 0, tpDropOpen and 258 or 146)
-    tpExecBtn.Position = UDim2.new(0, 14, 0, tpDropOpen and 178 or 66)
-    tpRefreshBtn.Position = UDim2.new(0.65, 4, 0, tpDropOpen and 178 or 66)
-    tpStatusLbl.Position = UDim2.new(0, 14, 0, tpDropOpen and 218 or 106)
-    updateTpDropButtonText()
-end
+    local function updateTpDropButtonText()
+        local label = (espCtx.selectedTpPlayer and espCtx.selectedTpPlayer.Parent) and espCtx.selectedTpPlayer.Name or "Belum dipilih"
+        tpDropBtn.Text = string.format("Pilih Target Player (%s)   %s", label, espCtx.tpDropOpen and "v" or ">")
+    end
 
-local function refreshTpPlayerList()
-    for _, ch in ipairs(tpListScroll:GetChildren()) do
-        if ch:IsA("TextButton") then
-            ch:Destroy()
+    local function setTpDropdownOpen(open)
+        espCtx.tpDropOpen = (open == true)
+        tpListScroll.Visible = espCtx.tpDropOpen
+        tpCard.Size = UDim2.new(1, -6, 0, espCtx.tpDropOpen and 258 or 146)
+        tpExecBtn.Position = UDim2.new(0, 14, 0, espCtx.tpDropOpen and 178 or 66)
+        tpRefreshBtn.Position = UDim2.new(0.65, 4, 0, espCtx.tpDropOpen and 178 or 66)
+        tpStatusLbl.Position = UDim2.new(0, 14, 0, espCtx.tpDropOpen and 218 or 106)
+        updateTpDropButtonText()
+    end
+
+    espCtx.refreshTpPlayerList = function()
+        for _, ch in ipairs(tpListScroll:GetChildren()) do
+            if ch:IsA("TextButton") then
+                ch:Destroy()
+            end
         end
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local rowBtn = Instance.new("TextButton")
-            rowBtn.Name = plr.Name
-            rowBtn.Size = UDim2.new(1, 0, 0, 24)
-            rowBtn.BackgroundColor3 = THEME.CardInner
-            local disp = (plr.DisplayName and plr.DisplayName ~= "" and plr.DisplayName ~= plr.Name)
-                and (plr.DisplayName .. " (@" .. plr.Name .. ")")
-                or plr.Name
-            rowBtn.Text = "  " .. disp
-            rowBtn.TextXAlignment = Enum.TextXAlignment.Left
-            rowBtn.TextColor3 = THEME.Text
-            rowBtn.Font = Enum.Font.GothamSemibold
-            rowBtn.TextSize = 11
-            rowBtn.TextTruncate = Enum.TextTruncate.AtEnd
-            rowBtn.Parent = tpListScroll
-            addCorner(rowBtn, 5)
-            addStroke(rowBtn, THEME.Border, 1, 0.3)
-            rowBtn.MouseButton1Click:Connect(function()
-                selectedTpPlayer = plr
-                setTpDropdownOpen(false)
-                tpStatusLbl.Text = "Target dipilih: " .. plr.Name
-            end)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local rowBtn = Instance.new("TextButton")
+                rowBtn.Name = plr.Name
+                rowBtn.Size = UDim2.new(1, 0, 0, 24)
+                rowBtn.BackgroundColor3 = THEME.CardInner
+                local disp = (plr.DisplayName and plr.DisplayName ~= "" and plr.DisplayName ~= plr.Name)
+                    and (plr.DisplayName .. " (@" .. plr.Name .. ")")
+                    or plr.Name
+                rowBtn.Text = "  " .. disp
+                rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+                rowBtn.TextColor3 = THEME.Text
+                rowBtn.Font = Enum.Font.GothamSemibold
+                rowBtn.TextSize = 11
+                rowBtn.TextTruncate = Enum.TextTruncate.AtEnd
+                rowBtn.Parent = tpListScroll
+                addCorner(rowBtn, 5)
+                addStroke(rowBtn, THEME.Border, 1, 0.3)
+                rowBtn.MouseButton1Click:Connect(function()
+                    espCtx.selectedTpPlayer = plr
+                    setTpDropdownOpen(false)
+                    tpStatusLbl.Text = "Target dipilih: " .. plr.Name
+                end)
+            end
         end
+        if espCtx.selectedTpPlayer and not espCtx.selectedTpPlayer.Parent then
+            espCtx.selectedTpPlayer = nil
+        end
+        updateTpDropButtonText()
     end
-    if selectedTpPlayer and not selectedTpPlayer.Parent then
-        selectedTpPlayer = nil
-    end
-    updateTpDropButtonText()
+
+    tpDropBtn.MouseButton1Click:Connect(function()
+        if not espCtx.tpDropOpen then
+            espCtx.refreshTpPlayerList()
+        end
+        setTpDropdownOpen(not espCtx.tpDropOpen)
+    end)
+
+    tpRefreshBtn.MouseButton1Click:Connect(function()
+        espCtx.refreshTpPlayerList()
+        tpStatusLbl.Text = "Daftar player diperbarui (" .. tostring(math.max(0, #Players:GetPlayers() - 1)) .. " player)"
+    end)
+
+    espCtx.refreshTpPlayerList()
 end
-
-tpDropBtn.MouseButton1Click:Connect(function()
-    if not tpDropOpen then
-        refreshTpPlayerList()
-    end
-    setTpDropdownOpen(not tpDropOpen)
-end)
-
-tpRefreshBtn.MouseButton1Click:Connect(function()
-    refreshTpPlayerList()
-    tpStatusLbl.Text = "Daftar player diperbarui (" .. tostring(math.max(0, #Players:GetPlayers() - 1)) .. " player)"
-end)
-
-refreshTpPlayerList()
 
 -- Settings Page
 local applyAntiAfk
@@ -5380,191 +5384,196 @@ end)
 -- =========================================================================
 -- ESP Player (Server) & Teleport ke Player Target
 -- =========================================================================
-local espFolder = Instance.new("Folder")
-espFolder.Name = "NtoyScript_ESP"
-espFolder.Parent = screenGui
+do
+    local espFolder = Instance.new("Folder")
+    espFolder.Name = "NtoyScript_ESP"
+    espFolder.Parent = screenGui
 
-local espEntries = {}
+    local espEntries = {}
 
-local function removePlayerEsp(plr)
-    local entry = espEntries[plr]
-    if entry then
-        if entry.hl then pcall(function() entry.hl:Destroy() end) end
-        if entry.bb then pcall(function() entry.bb:Destroy() end) end
-        espEntries[plr] = nil
-    end
-end
-
-local function ensurePlayerEsp(plr)
-    if not plr or plr == LocalPlayer or not state.running or not state.espPlayers then return end
-    local char = plr.Character
-    if not char or not char.Parent then
-        removePlayerEsp(plr)
-        return
-    end
-    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart")
-    if not root then return end
-
-    local entry = espEntries[plr]
-    if not entry or entry.char ~= char or not entry.hl or not entry.hl.Parent or not entry.bb or not entry.bb.Parent then
-        removePlayerEsp(plr)
-        local hl = Instance.new("Highlight")
-        hl.Name = "ESP_HL_" .. plr.Name
-        hl.Adornee = char
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.FillColor = THEME.Accent
-        hl.FillTransparency = 0.72
-        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-        hl.OutlineTransparency = 0.1
-        hl.Parent = espFolder
-
-        local bb = Instance.new("BillboardGui")
-        bb.Name = "ESP_BB_" .. plr.Name
-        bb.Adornee = char:FindFirstChild("Head") or root
-        bb.Size = UDim2.new(0, 170, 0, 36)
-        bb.StudsOffset = Vector3.new(0, 3.2, 0)
-        bb.AlwaysOnTop = true
-        bb.MaxDistance = 100000
-        bb.Parent = espFolder
-
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, 0, 1, 0)
-        lbl.BackgroundTransparency = 1
-        lbl.Font = Enum.Font.GothamBold
-        lbl.TextSize = 12
-        lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-        lbl.TextStrokeTransparency = 0.35
-        lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-        lbl.Text = plr.Name
-        lbl.Parent = bb
-
-        entry = { char = char, hl = hl, bb = bb, lbl = lbl, root = root }
-        espEntries[plr] = entry
+    local function removePlayerEsp(plr)
+        local entry = espEntries[plr]
+        if entry then
+            if entry.hl then pcall(function() entry.hl:Destroy() end) end
+            if entry.bb then pcall(function() entry.bb:Destroy() end) end
+            espEntries[plr] = nil
+        end
     end
 
-    local myChar = LocalPlayer.Character
-    local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChildWhichIsA("BasePart"))
-    local distTxt = ""
-    if myRoot and root and root.Parent then
-        local d = (root.Position - myRoot.Position).Magnitude
-        distTxt = string.format(" [%d st]", math.floor(d))
-    end
-    local nameShow = (plr.DisplayName and plr.DisplayName ~= "" and plr.DisplayName ~= plr.Name)
-        and (plr.DisplayName .. " (@" .. plr.Name .. ")")
-        or plr.Name
-    entry.lbl.Text = nameShow .. distTxt
-end
-
-applyEspPlayers = function(enabled)
-    if not enabled then
-        for plr, _ in pairs(espEntries) do
+    local function ensurePlayerEsp(plr)
+        if not plr or plr == LocalPlayer or not state.running or not state.espPlayers then return end
+        local char = plr.Character
+        if not char or not char.Parent then
             removePlayerEsp(plr)
+            return
         end
-        espFolder:ClearAllChildren()
-        return
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        ensurePlayerEsp(plr)
-    end
-end
+        local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart")
+        if not root then return end
 
-task.spawn(function()
-    while state.running do
-        if state.espPlayers then
-            for _, plr in ipairs(Players:GetPlayers()) do
-                pcall(ensurePlayerEsp, plr)
-            end
+        local entry = espEntries[plr]
+        if not entry or entry.char ~= char or not entry.hl or not entry.hl.Parent or not entry.bb or not entry.bb.Parent then
+            removePlayerEsp(plr)
+            local hl = Instance.new("Highlight")
+            hl.Name = "ESP_HL_" .. plr.Name
+            hl.Adornee = char
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillColor = THEME.Accent
+            hl.FillTransparency = 0.72
+            hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+            hl.OutlineTransparency = 0.1
+            hl.Parent = espFolder
+
+            local bb = Instance.new("BillboardGui")
+            bb.Name = "ESP_BB_" .. plr.Name
+            bb.Adornee = char:FindFirstChild("Head") or root
+            bb.Size = UDim2.new(0, 170, 0, 36)
+            bb.StudsOffset = Vector3.new(0, 3.2, 0)
+            bb.AlwaysOnTop = true
+            bb.MaxDistance = 100000
+            bb.Parent = espFolder
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, 0, 1, 0)
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextSize = 12
+            lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+            lbl.TextStrokeTransparency = 0.35
+            lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            lbl.Text = plr.Name
+            lbl.Parent = bb
+
+            entry = { char = char, hl = hl, bb = bb, lbl = lbl, root = root }
+            espEntries[plr] = entry
+        end
+
+        local myChar = LocalPlayer.Character
+        local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChildWhichIsA("BasePart"))
+        local distTxt = ""
+        if myRoot and root and root.Parent then
+            local d = (root.Position - myRoot.Position).Magnitude
+            distTxt = string.format(" [%d st]", math.floor(d))
+        end
+        local nameShow = (plr.DisplayName and plr.DisplayName ~= "" and plr.DisplayName ~= plr.Name)
+            and (plr.DisplayName .. " (@" .. plr.Name .. ")")
+            or plr.Name
+        entry.lbl.Text = nameShow .. distTxt
+    end
+
+    applyEspPlayers = function(enabled)
+        if not enabled then
             for plr, _ in pairs(espEntries) do
-                if not plr.Parent then
-                    removePlayerEsp(plr)
-                end
+                removePlayerEsp(plr)
             end
+            espFolder:ClearAllChildren()
+            return
         end
-        task.wait(0.2)
-    end
-end)
-
-track(Players.PlayerRemoving:Connect(function(plr)
-    removePlayerEsp(plr)
-    if selectedTpPlayer == plr then
-        selectedTpPlayer = nil
-    end
-    if state.running then
-        task.defer(refreshTpPlayerList)
-    end
-end))
-
-track(Players.PlayerAdded:Connect(function(plr)
-    if state.running then
-        task.defer(refreshTpPlayerList)
-        if state.espPlayers then
-            task.delay(1.0, function()
-                if state.running and state.espPlayers then
-                    pcall(ensurePlayerEsp, plr)
-                end
-            end)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            ensurePlayerEsp(plr)
         end
     end
-end))
-
-local function teleportToTargetPlayer(plr)
-    if not plr or not plr.Parent then
-        tpStatusLbl.Text = "Status: Player target tidak valid / sudah keluar"
-        return
-    end
-    local targetChar = plr.Character
-    local targetRoot = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChildWhichIsA("BasePart"))
-    if not targetRoot then
-        tpStatusLbl.Text = "Status: Karakter " .. plr.Name .. " belum termuat"
-        return
-    end
-
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not char or not hum or not root or hum.Health <= 0 then
-        tpStatusLbl.Text = "Status: Karakter kamu belum siap"
-        return
-    end
-
-    local destPos = targetRoot.Position
-    tpStatusLbl.Text = "Status: Teleport ke " .. plr.Name .. "..."
 
     task.spawn(function()
-        local seat = hum.SeatPart
-        if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
-            local vehicle = getVehicleRootModel(seat)
-            if vehicle and not isIgnoredWorldModel(vehicle) then
-                local gp = buildGroundParams(vehicle, char)
-                local clearance = measureSeatClearance(vehicle, seat)
-                teleportVehicleSafeToXZ(seat, vehicle, char, destPos + Vector3.new(4, 0, 0), destPos, gp, clearance)
-                seat.Anchored = false
-                tpStatusLbl.Text = "Status: Berhasil teleport (kendaraan) ke " .. plr.Name
-                return
+        while state.running do
+            if state.espPlayers then
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    pcall(ensurePlayerEsp, plr)
+                end
+                for plr, _ in pairs(espEntries) do
+                    if not plr.Parent then
+                        removePlayerEsp(plr)
+                    end
+                end
+            end
+            task.wait(0.2)
+        end
+    end)
+
+    track(Players.PlayerRemoving:Connect(function(plr)
+        removePlayerEsp(plr)
+        if espCtx.selectedTpPlayer == plr then
+            espCtx.selectedTpPlayer = nil
+        end
+        if state.running and espCtx.refreshTpPlayerList then
+            task.defer(espCtx.refreshTpPlayerList)
+        end
+    end))
+
+    track(Players.PlayerAdded:Connect(function(plr)
+        if state.running then
+            if espCtx.refreshTpPlayerList then
+                task.defer(espCtx.refreshTpPlayerList)
+            end
+            if state.espPlayers then
+                task.delay(1.0, function()
+                    if state.running and state.espPlayers then
+                        pcall(ensurePlayerEsp, plr)
+                    end
+                end)
             end
         end
+    end))
 
-        if hum.SeatPart then
-            hum.Sit = false
-            task.wait(0.15)
+    local function teleportToTargetPlayer(plr)
+        if not plr or not plr.Parent then
+            espCtx.tpStatusLbl.Text = "Status: Player target tidak valid / sudah keluar"
+            return
         end
-        local gp = buildGroundParams(nil, char)
-        teleportFootSafeToXZ(char, hum, root, destPos + Vector3.new(0, 0, 3), destPos, gp)
-        tpStatusLbl.Text = "Status: Berhasil teleport ke " .. plr.Name
+        local targetChar = plr.Character
+        local targetRoot = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChildWhichIsA("BasePart"))
+        if not targetRoot then
+            espCtx.tpStatusLbl.Text = "Status: Karakter " .. plr.Name .. " belum termuat"
+            return
+        end
+
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not char or not hum or not root or hum.Health <= 0 then
+            espCtx.tpStatusLbl.Text = "Status: Karakter kamu belum siap"
+            return
+        end
+
+        local destPos = targetRoot.Position
+        espCtx.tpStatusLbl.Text = "Status: Teleport ke " .. plr.Name .. "..."
+
+        task.spawn(function()
+            local seat = hum.SeatPart
+            if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
+                local vehicle = getVehicleRootModel(seat)
+                if vehicle and not isIgnoredWorldModel(vehicle) then
+                    local gp = buildGroundParams(vehicle, char)
+                    local clearance = measureSeatClearance(vehicle, seat)
+                    teleportVehicleSafeToXZ(seat, vehicle, char, destPos + Vector3.new(4, 0, 0), destPos, gp, clearance)
+                    seat.Anchored = false
+                    espCtx.tpStatusLbl.Text = "Status: Berhasil teleport (kendaraan) ke " .. plr.Name
+                    return
+                end
+            end
+
+            if hum.SeatPart then
+                hum.Sit = false
+                task.wait(0.15)
+            end
+            local gp = buildGroundParams(nil, char)
+            teleportFootSafeToXZ(char, hum, root, destPos + Vector3.new(0, 0, 3), destPos, gp)
+            espCtx.tpStatusLbl.Text = "Status: Berhasil teleport ke " .. plr.Name
+        end)
+    end
+
+    espCtx.tpExecBtn.MouseButton1Click:Connect(function()
+        if not espCtx.selectedTpPlayer then
+            espCtx.tpStatusLbl.Text = "Status: Pilih player dulu di dropdown!"
+            return
+        end
+        teleportToTargetPlayer(espCtx.selectedTpPlayer)
     end)
 end
-
-tpExecBtn.MouseButton1Click:Connect(function()
-    if not selectedTpPlayer then
-        tpStatusLbl.Text = "Status: Pilih player dulu di dropdown!"
-        return
-    end
-    teleportToTargetPlayer(selectedTpPlayer)
-end)
 
 -- =========================================================================
 -- Auto Disconnect Saat Owner / Moderator / Staff / Akses Ban Terdeteksi
 -- =========================================================================
+do
 local staffLeaveTriggered = false
 local STAFF_KEYWORDS = {
     "owner", "co-owner", "coowner", "founder", "creator",
@@ -5695,6 +5704,7 @@ task.spawn(function()
         task.wait(5)
     end
 end)
+end
 
 local rejoining = false
 local teleportFailed = false
