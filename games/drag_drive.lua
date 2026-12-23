@@ -5675,21 +5675,139 @@ end)
             return
         end
 
+        espCtx.tpToken = (espCtx.tpToken or 0) + 1
+        local myToken = espCtx.tpToken
+
         if statusLbl then
-            statusLbl.Text = "Status: Teleport ke " .. tostring(label) .. "..."
+            statusLbl.Text = "Status: Menuju " .. tostring(label) .. "..."
         end
 
         task.spawn(function()
+            local savedCollide = {}
+            local function setNoclip(model, enabled)
+                if not model then return end
+                for _, p in ipairs(model:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        if enabled then
+                            if savedCollide[p] == nil then
+                                savedCollide[p] = p.CanCollide
+                            end
+                            p.CanCollide = false
+                        elseif savedCollide[p] ~= nil then
+                            p.CanCollide = savedCollide[p]
+                        end
+                    end
+                end
+            end
+
             local seat = hum.SeatPart
             if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
                 local vehicle = getVehicleRootModel(seat)
                 if vehicle and not isIgnoredWorldModel(vehicle) then
                     local gp = buildGroundParams(vehicle, char)
                     local clearance = measureSeatClearance(vehicle, seat)
-                    teleportVehicleSafeToXZ(seat, vehicle, char, destPos + Vector3.new(4, 0, 0), destPos, gp, clearance)
+                    local targetPos = destPos + Vector3.new(4, 0, 0)
                     seat.Anchored = false
-                    if statusLbl then
-                        statusLbl.Text = "Status: Berhasil teleport (kendaraan) ke " .. tostring(label)
+
+                    local bv = Instance.new("BodyVelocity")
+                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                    bv.Velocity = Vector3.zero
+                    bv.Parent = seat
+
+                    local bg = Instance.new("BodyGyro")
+                    bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+                    bg.P = 9e4
+                    bg.CFrame = seat.CFrame
+                    bg.Parent = seat
+
+                    local stepConn = RunService.Stepped:Connect(function()
+                        setNoclip(vehicle, true)
+                        setNoclip(char, true)
+                    end)
+
+                    local lastStreamAt = 0
+                    local lastBridgeAt = 0
+                    local arrived = false
+                    local initDist = Vector3.new(targetPos.X - seat.Position.X, 0, targetPos.Z - seat.Position.Z).Magnitude
+                    local deadline = os.clock() + math.max(90, initDist / 12)
+
+                    while espCtx.tpToken == myToken and state.running and hum.Parent and seat.Parent and hum.Health > 0 and os.clock() < deadline do
+                        if hum.SeatPart ~= seat then break end
+                        local curPos = seat.Position
+                        local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
+                        local horizDist = flatDiff.Magnitude
+
+                        if horizDist <= 8 then
+                            local hit = findGroundAt(targetPos, targetPos.Y, gp, 20, 80)
+                            local landY = hit and (hit.Position.Y + clearance) or (targetPos.Y + clearance)
+                            local dy = landY - curPos.Y
+                            if math.abs(dy) <= 3.0 then
+                                arrived = true
+                                break
+                            end
+                            bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -22, 22), 0)
+                        else
+                            local dirXZ = flatDiff.Unit
+                            bg.CFrame = CFrame.lookAt(curPos, curPos + dirXZ)
+                            local spd = 80
+                            if horizDist <= 16 then
+                                spd = math.clamp(horizDist * 1.4, 10, 22)
+                            elseif horizDist <= 35 then
+                                spd = 40
+                            end
+
+                            if horizDist > 20 and (os.clock() - lastStreamAt >= 0.35) then
+                                lastStreamAt = os.clock()
+                                requestForwardStream(curPos, dirXZ)
+                            end
+
+                            local underHit = findGroundAt(curPos, curPos.Y, gp, 6, 30)
+                            local aheadGround = findGroundAt(curPos + dirXZ * 12, curPos.Y, gp, 18, 40)
+                            if not underHit and not aheadGround and (os.clock() - lastBridgeAt >= 2.5) then
+                                local landHit = nil
+                                local maxScan = math.min(horizDist, 10000)
+                                if maxScan >= 100 then
+                                    landHit = findForwardGround(curPos, dirXZ, gp, 60, maxScan, 12, 45, 180, true)
+                                end
+                                if landHit then
+                                    lastBridgeAt = os.clock()
+                                    local tpPos = Vector3.new(landHit.Position.X, landHit.Position.Y + clearance + 1.0, landHit.Position.Z)
+                                    seat.CFrame = CFrame.lookAt(tpPos, tpPos + dirXZ)
+                                end
+                                bv.Velocity = Vector3.new(dirXZ.X * spd, 0, dirXZ.Z * spd)
+                            else
+                                local vy = 0
+                                if underHit or aheadGround then
+                                    local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
+                                        or (underHit and underHit.Position.Y)
+                                        or aheadGround.Position.Y
+                                    local desiredY = groundY + clearance + 1.0
+                                    vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+                                end
+                                bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
+                            end
+                        end
+
+                        if statusLbl then
+                            statusLbl.Text = string.format("Status: Menuju %s (%d studs)", tostring(label), math.floor(horizDist))
+                        end
+                        RunService.Heartbeat:Wait()
+                    end
+
+                    bv.Velocity = Vector3.zero
+                    if stepConn then stepConn:Disconnect() end
+                    setNoclip(vehicle, false)
+                    setNoclip(char, false)
+                    bv:Destroy()
+                    bg:Destroy()
+                    seat.AssemblyLinearVelocity = Vector3.zero
+                    seat.AssemblyAngularVelocity = Vector3.zero
+                    seat.Anchored = false
+
+                    if statusLbl and espCtx.tpToken == myToken then
+                        statusLbl.Text = arrived
+                            and ("Status: Sampai di " .. tostring(label) .. " (kendaraan)")
+                            or ("Status: Perjalanan ke " .. tostring(label) .. " dihentikan")
                     end
                     return
                 end
@@ -5699,10 +5817,119 @@ end)
                 hum.Sit = false
                 task.wait(0.15)
             end
+
             local gp = buildGroundParams(nil, char)
-            teleportFootSafeToXZ(char, hum, root, destPos + Vector3.new(0, 0, 3), destPos, gp)
-            if statusLbl then
-                statusLbl.Text = "Status: Berhasil teleport ke " .. tostring(label)
+            local targetPos = destPos + Vector3.new(0, 0, 3)
+
+            local bv = Instance.new("BodyVelocity")
+            bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+            bv.Velocity = Vector3.zero
+            bv.Parent = root
+
+            local bg = Instance.new("BodyGyro")
+            bg.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+            bg.P = 9e4
+            bg.CFrame = root.CFrame
+            bg.Parent = root
+
+            local stepConn = RunService.Stepped:Connect(function()
+                setNoclip(char, true)
+                if hum and hum.Parent then
+                    hum.PlatformStand = true
+                end
+            end)
+
+            pcall(function()
+                hum.PlatformStand = true
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            end)
+
+            local lastStreamAt = 0
+            local lastBridgeAt = 0
+            local arrived = false
+            local initDist = Vector3.new(targetPos.X - root.Position.X, 0, targetPos.Z - root.Position.Z).Magnitude
+            local deadline = os.clock() + math.max(90, initDist / 12)
+
+            while espCtx.tpToken == myToken and state.running and hum.Parent and root.Parent and hum.Health > 0 and os.clock() < deadline do
+                local curPos = root.Position
+                local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
+                local horizDist = flatDiff.Magnitude
+
+                if horizDist <= 5 then
+                    local hit = findGroundAt(targetPos, targetPos.Y, gp, 20, 80)
+                    local landY = hit and (hit.Position.Y + 3.2) or (targetPos.Y + 3.2)
+                    local dy = landY - curPos.Y
+                    if math.abs(dy) <= 2.5 then
+                        arrived = true
+                        break
+                    end
+                    bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -22, 22), 0)
+                else
+                    local dirXZ = flatDiff.Unit
+                    bg.CFrame = CFrame.lookAt(curPos, curPos + dirXZ)
+                    local spd = 80
+                    if horizDist <= 16 then
+                        spd = math.clamp(horizDist * 1.4, 10, 22)
+                    elseif horizDist <= 35 then
+                        spd = 40
+                    end
+
+                    if horizDist > 20 and (os.clock() - lastStreamAt >= 0.35) then
+                        lastStreamAt = os.clock()
+                        requestForwardStream(curPos, dirXZ)
+                    end
+
+                    local underHit = findGroundAt(curPos, curPos.Y, gp, 6, 30)
+                    local aheadGround = findGroundAt(curPos + dirXZ * 12, curPos.Y, gp, 18, 40)
+                    if not underHit and not aheadGround and (os.clock() - lastBridgeAt >= 2.5) then
+                        local landHit = nil
+                        local maxScan = math.min(horizDist, 10000)
+                        if maxScan >= 100 then
+                            landHit = findForwardGround(curPos, dirXZ, gp, 60, maxScan, 12, 45, 180, true)
+                        end
+                        if landHit then
+                            lastBridgeAt = os.clock()
+                            local tpPos = Vector3.new(landHit.Position.X, landHit.Position.Y + 3.5, landHit.Position.Z)
+                            root.CFrame = CFrame.lookAt(tpPos, tpPos + dirXZ)
+                        end
+                        bv.Velocity = Vector3.new(dirXZ.X * spd, 0, dirXZ.Z * spd)
+                    else
+                        local vy = 0
+                        if underHit or aheadGround then
+                            local groundY = (underHit and aheadGround) and math.max(underHit.Position.Y, aheadGround.Position.Y)
+                                or (underHit and underHit.Position.Y)
+                                or aheadGround.Position.Y
+                            local desiredY = groundY + 3.5
+                            vy = math.clamp((desiredY - curPos.Y) * 6, -22, 22)
+                        end
+                        bv.Velocity = Vector3.new(dirXZ.X * spd, vy, dirXZ.Z * spd)
+                    end
+                end
+
+                if statusLbl then
+                    statusLbl.Text = string.format("Status: Menuju %s (%d studs)", tostring(label), math.floor(horizDist))
+                end
+                RunService.Heartbeat:Wait()
+            end
+
+            bv.Velocity = Vector3.zero
+            if stepConn then stepConn:Disconnect() end
+            setNoclip(char, false)
+            bv:Destroy()
+            bg:Destroy()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            pcall(function()
+                hum.PlatformStand = false
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            end)
+
+            if statusLbl and espCtx.tpToken == myToken then
+                statusLbl.Text = arrived
+                    and ("Status: Sampai di " .. tostring(label))
+                    or ("Status: Perjalanan ke " .. tostring(label) .. " dihentikan")
             end
         end)
     end
