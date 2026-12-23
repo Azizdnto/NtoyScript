@@ -1159,7 +1159,7 @@ controls.espPlayers = createToggle(espPage, "ESP Player (Seluruh Server)", "Tamp
     end
 end)
 
-do
+(function()
     local tpCard = createCard(espPage, 146, "Teleport Player Target ESP Server")
     makeLabel(tpCard, {
         Text = "Teleport ke Player Target",
@@ -1308,7 +1308,7 @@ do
     end)
 
     espCtx.refreshTpPlayerList()
-end
+end)()
 
 -- Settings Page
 local applyAntiAfk
@@ -1355,7 +1355,7 @@ addCorner(psBox, 6)
 addStroke(psBox, THEME.Border, 1, 0.2)
 
 local joinPsBtn = Instance.new("TextButton")
-joinPsBtn.Size = UDim2.new(0, 160, 0, 28)
+joinPsBtn.Size = UDim2.new(0.5, -18, 0, 28)
 joinPsBtn.Position = UDim2.new(0, 14, 0, 64)
 joinPsBtn.BackgroundColor3 = THEME.AccentDark
 joinPsBtn.Text = "Join Private Server"
@@ -1365,6 +1365,38 @@ joinPsBtn.TextSize = 12
 joinPsBtn.Parent = psCard
 addCorner(joinPsBtn, 6)
 addStroke(joinPsBtn, THEME.Accent, 1, 0.3)
+
+do
+    local joinPublicBtn = Instance.new("TextButton")
+    joinPublicBtn.Size = UDim2.new(0.5, -18, 0, 28)
+    joinPublicBtn.Position = UDim2.new(0.5, 4, 0, 64)
+    joinPublicBtn.BackgroundColor3 = Color3.fromRGB(28, 46, 38)
+    joinPublicBtn.Text = "Join Public Server"
+    joinPublicBtn.TextColor3 = THEME.Green
+    joinPublicBtn.Font = Enum.Font.GothamBold
+    joinPublicBtn.TextSize = 12
+    joinPublicBtn.Parent = psCard
+    addCorner(joinPublicBtn, 6)
+    addStroke(joinPublicBtn, THEME.Green, 1, 0.4)
+
+    joinPublicBtn.MouseButton1Click:Connect(function()
+        state.privateServerCode = ""
+        env.NtoyScriptPSCode = ""
+        if psBox and psBox.Parent then
+            psBox.Text = ""
+        end
+        pcall(saveConfig)
+        local qot = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+        if type(qot) == "function" and not env.NtoyScriptQueued then
+            env.NtoyScriptQueued = true
+            local payload = 'pcall(function() if type(getgenv)=="function" then getgenv().NtoyScriptPSCode=""; getgenv().NtoyScriptJustRejoined=true end end)\nloadstring(game:HttpGet("https://raw.githubusercontent.com/Azizdnto/NtoyScript/refs/heads/main/main.lua?t="..tostring(os.time())))()'
+            pcall(qot, payload)
+        end
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+    end)
+end
 
 psBox.FocusLost:Connect(function()
     state.privateServerCode = psBox.Text
@@ -5384,7 +5416,7 @@ end)
 -- =========================================================================
 -- ESP Player (Server) & Teleport ke Player Target
 -- =========================================================================
-do
+(function()
     local espFolder = Instance.new("Folder")
     espFolder.Name = "NtoyScript_ESP"
     espFolder.Parent = screenGui
@@ -5568,12 +5600,12 @@ do
         end
         teleportToTargetPlayer(espCtx.selectedTpPlayer)
     end)
-end
+end)()
 
 -- =========================================================================
 -- Auto Disconnect Saat Owner / Moderator / Staff / Akses Ban Terdeteksi
 -- =========================================================================
-do
+(function()
 local staffLeaveTriggered = false
 local STAFF_KEYWORDS = {
     "owner", "co-owner", "coowner", "founder", "creator",
@@ -5704,7 +5736,7 @@ task.spawn(function()
         task.wait(5)
     end
 end)
-end
+end)()
 
 local rejoining = false
 local teleportFailed = false
