@@ -5793,17 +5793,47 @@ end)
             end
         end
 
-        -- SpawnLocation & BillboardGui penanda tempat di Workspace
+        -- SpawnLocation, BillboardGui penanda tempat, & ProximityPrompt lokasi di Workspace
+        local spawnIdx = 0
         for _, desc in ipairs(workspace:GetDescendants()) do
             if desc:IsA("SpawnLocation") then
-                addLoc("Spawn: " .. desc.Name, desc.Position)
-            elseif desc:IsA("BillboardGui") and desc.Parent and desc.Parent:IsA("BasePart") then
+                spawnIdx = spawnIdx + 1
+                local sName = (desc.Name ~= "SpawnLocation" and desc.Name ~= "") and desc.Name or ("Spawn #" .. tostring(spawnIdx))
+                addLoc("Spawn: " .. sName, desc.Position)
+            elseif desc:IsA("BillboardGui") and desc.Parent and not desc:FindFirstAncestor("Players") then
                 local lbl = desc:FindFirstChildWhichIsA("TextLabel", true)
                 local txt = lbl and string.gsub(tostring(lbl.Text or ""), "^%s*(.-)%s*$", "%1") or ""
-                if txt ~= "" and #txt <= 36 and not desc:FindFirstAncestor("Players") then
+                if txt ~= "" and #txt <= 40 then
                     local low = string.lower(txt)
-                    if not low:find("member", 1, true) and not low:find("rp", 1, true) and not low:find("level", 1, true) then
-                        addLoc(txt, desc.Parent.Position)
+                    if not low:find("member", 1, true)
+                        and not low:find("level", 1, true)
+                        and not low:find("rp.", 1, true)
+                        and not low:find("studs", 1, true)
+                        and not low:find("hp", 1, true) then
+                        local pos = getInstPos(desc.Parent)
+                        if pos then
+                            addLoc(txt, pos)
+                        end
+                    end
+                end
+            elseif desc:IsA("ProximityPrompt") and desc.Parent and not desc:FindFirstAncestor("Players") then
+                local objTxt = string.gsub(tostring(desc.ObjectText or ""), "^%s*(.-)%s*$", "%1")
+                local actTxt = string.gsub(tostring(desc.ActionText or ""), "^%s*(.-)%s*$", "%1")
+                local label = (objTxt ~= "" and objTxt) or actTxt
+                if label ~= "" and #label <= 40 then
+                    local low = string.lower(label)
+                    if not low:find("sit", 1, true)
+                        and not low:find("drive", 1, true)
+                        and not low:find("enter", 1, true)
+                        and not low:find("exit", 1, true)
+                        and not low:find("seat", 1, true)
+                        and not low:find("passenger", 1, true)
+                        and not low:find("duduk", 1, true)
+                        and not low:find("naik", 1, true) then
+                        local pos = getInstPos(desc.Parent)
+                        if pos then
+                            addLoc(label, pos)
+                        end
                     end
                 end
             end
