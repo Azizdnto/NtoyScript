@@ -1291,7 +1291,7 @@ local function getConfigFilePath(name)
     return CONFIG_DIR .. "/" .. sanitizeConfigName(name) .. ".json"
 end
 
-local cfgCard = createCard(settingsPage, 198, "Save Load Reset Config Folder Settings")
+local cfgCard = createCard(settingsPage, 154, "Save Load Reset Config Folder Dropdown Settings")
 makeLabel(cfgCard, {
     Text = "Config Manager (Folder: " .. CONFIG_DIR .. ")",
     Font = Enum.Font.GothamSemibold,
@@ -1350,30 +1350,43 @@ resetCfgBtn.Parent = cfgCard
 addCorner(resetCfgBtn, 6)
 addStroke(resetCfgBtn, Color3.fromRGB(248, 113, 113), 1, 0.4)
 
+local cfgDropdownOpen = false
+local cfgDropBtn = Instance.new("TextButton")
+cfgDropBtn.Size = UDim2.new(1, -28, 0, 28)
+cfgDropBtn.Position = UDim2.new(0, 14, 0, 100)
+cfgDropBtn.BackgroundColor3 = THEME.Input
+cfgDropBtn.Text = "Pilih Config Tersimpan (default)   >"
+cfgDropBtn.TextColor3 = THEME.Text
+cfgDropBtn.Font = Enum.Font.GothamSemibold
+cfgDropBtn.TextSize = 11
+cfgDropBtn.Parent = cfgCard
+addCorner(cfgDropBtn, 6)
+addStroke(cfgDropBtn, THEME.Border, 1, 0.25)
+
 local cfgListScroll = Instance.new("ScrollingFrame")
-cfgListScroll.Size = UDim2.new(1, -28, 0, 68)
-cfgListScroll.Position = UDim2.new(0, 14, 0, 100)
+cfgListScroll.Size = UDim2.new(1, -28, 0, 88)
+cfgListScroll.Position = UDim2.new(0, 14, 0, 132)
 cfgListScroll.BackgroundColor3 = THEME.Input
 cfgListScroll.BorderSizePixel = 0
 cfgListScroll.ScrollBarThickness = 4
 cfgListScroll.ScrollBarImageColor3 = THEME.Accent
 cfgListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 cfgListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+cfgListScroll.Visible = false
 cfgListScroll.Parent = cfgCard
 addCorner(cfgListScroll, 6)
 addStroke(cfgListScroll, THEME.Border, 1, 0.2)
 
-local cfgListLayout = Instance.new("UIGridLayout")
-cfgListLayout.CellSize = UDim2.new(0.5, -6, 0, 26)
-cfgListLayout.CellPadding = UDim2.new(0, 6, 0, 6)
+local cfgListLayout = Instance.new("UIListLayout")
+cfgListLayout.Padding = UDim.new(0, 4)
 cfgListLayout.SortOrder = Enum.SortOrder.Name
 cfgListLayout.Parent = cfgListScroll
 
 local cfgListPad = Instance.new("UIPadding")
-cfgListPad.PaddingTop = UDim.new(0, 6)
-cfgListPad.PaddingBottom = UDim.new(0, 6)
-cfgListPad.PaddingLeft = UDim.new(0, 6)
-cfgListPad.PaddingRight = UDim.new(0, 6)
+cfgListPad.PaddingTop = UDim.new(0, 5)
+cfgListPad.PaddingBottom = UDim.new(0, 5)
+cfgListPad.PaddingLeft = UDim.new(0, 5)
+cfgListPad.PaddingRight = UDim.new(0, 5)
 cfgListPad.Parent = cfgListScroll
 
 local cfgStatusLbl = makeLabel(cfgCard, {
@@ -1382,8 +1395,17 @@ local cfgStatusLbl = makeLabel(cfgCard, {
     Font = Enum.Font.Gotham,
     TextSize = 11,
     Size = UDim2.new(1, -28, 0, 18),
-    Position = UDim2.new(0, 14, 0, 174),
+    Position = UDim2.new(0, 14, 0, 132),
 })
+
+local function setCfgDropdownOpen(open)
+    cfgDropdownOpen = (open == true)
+    cfgListScroll.Visible = cfgDropdownOpen
+    cfgCard.Size = UDim2.new(1, -6, 0, cfgDropdownOpen and 246 or 154)
+    cfgStatusLbl.Position = UDim2.new(0, 14, 0, cfgDropdownOpen and 224 or 132)
+    local curName = sanitizeConfigName(cfgNameBox and cfgNameBox.Text)
+    cfgDropBtn.Text = string.format("Pilih Config Tersimpan (%s)   %s", curName, cfgDropdownOpen and "v" or ">")
+end
 
 local function applyConfigTable(tbl)
     if type(tbl) ~= "table" then return end
@@ -1453,8 +1475,10 @@ local function refreshConfigList()
         if baseName and not string.match(baseName, "^_autosave_") then
             local chip = Instance.new("TextButton")
             chip.Name = baseName
+            chip.Size = UDim2.new(1, 0, 0, 24)
             chip.BackgroundColor3 = THEME.CardInner
-            chip.Text = baseName
+            chip.Text = "  " .. baseName
+            chip.TextXAlignment = Enum.TextXAlignment.Left
             chip.TextColor3 = THEME.Text
             chip.Font = Enum.Font.GothamSemibold
             chip.TextSize = 11
@@ -1464,11 +1488,21 @@ local function refreshConfigList()
             addStroke(chip, THEME.Border, 1, 0.3)
             chip.MouseButton1Click:Connect(function()
                 cfgNameBox.Text = baseName
+                setCfgDropdownOpen(false)
                 pcall(loadConfig, false, baseName)
             end)
         end
     end
+    local curName = sanitizeConfigName(cfgNameBox and cfgNameBox.Text)
+    cfgDropBtn.Text = string.format("Pilih Config Tersimpan (%s)   %s", curName, cfgDropdownOpen and "v" or ">")
 end
+
+cfgDropBtn.MouseButton1Click:Connect(function()
+    if not cfgDropdownOpen then
+        refreshConfigList()
+    end
+    setCfgDropdownOpen(not cfgDropdownOpen)
+end)
 
 local function saveConfig(customName)
     ensureConfigFolder()
