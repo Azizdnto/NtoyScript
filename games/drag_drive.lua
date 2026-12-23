@@ -5701,6 +5701,12 @@ end)
             end
 
             local function findTopGround(xzPos, refY, gp, maxSurfaceY)
+                -- Mulai dari targetY + 10 (di bawah atap bangunan, di atas lantai) agar tidak kena atap atau baseplate bawah
+                local lowOrigin = Vector3.new(xzPos.X, (maxSurfaceY and (maxSurfaceY - 2) or (refY + 10)), xzPos.Z)
+                local hLow = workspace:Raycast(lowOrigin, Vector3.new(0, -120, 0), gp)
+                if hLow and hLow.Normal.Y >= 0.5 and hLow.Instance and (hLow.Instance:IsA("Terrain") or hLow.Instance.CanCollide) then
+                    return hLow
+                end
                 local origin = Vector3.new(xzPos.X, refY + 40, xzPos.Z)
                 local h = workspace:Raycast(origin, Vector3.new(0, -160, 0), gp)
                 if h and h.Normal.Y >= 0.5 and h.Instance and (h.Instance:IsA("Terrain") or h.Instance.CanCollide) then
@@ -5771,7 +5777,11 @@ end)
                     local deadline = os.clock() + math.max(90, initDist / 12)
 
                     while espCtx.tpToken == myToken and state.running and hum.Parent and seat.Parent and hum.Health > 0 and os.clock() < deadline do
-                        if hum.SeatPart ~= seat then break end
+                        if hum.SeatPart ~= seat then
+                            pcall(function() seat:Sit(hum) end)
+                            task.wait(0.1)
+                            if hum.SeatPart ~= seat then break end
+                        end
                         local curPos = seat.Position
                         local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
                         local horizDist = flatDiff.Magnitude
@@ -5845,7 +5855,7 @@ end)
                     if arrived then
                         local landHit = findTopGround(seat.Position, math.max(seat.Position.Y, targetPos.Y), gp, targetPos.Y + 12)
                         if landHit then
-                            local minSafeY = landHit.Position.Y + clearance + 1.8
+                            local minSafeY = landHit.Position.Y + clearance + 2.0
                             local safePos = Vector3.new(seat.Position.X, math.max(seat.Position.Y, minSafeY), seat.Position.Z)
                             teleportVehicleToSeatPos(vehicle, seat, char, safePos, nil)
                         end
