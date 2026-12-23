@@ -39,13 +39,11 @@ local state = {
     isAutoMoving = false,
     rideSpeed = 80,
     autoBarista = false,
-    baristaCleanTables = true,
-    baristaRestock = true,
-    baristaAutoTeleport = true,
+    baristaCleanTables = false,
+    baristaRestock = false,
+    baristaAutoTeleport = false,
     baristaNoclipWalk = false,
     baristaWalkSpeed = 16,
-    autoCourier = false,
-    courierSpeed = 80,
     isBaristaWalking = false,
     baristaTasksDone = 0,
     autoCourier = false,
@@ -55,7 +53,7 @@ local state = {
     noclip = false,
     fly = false,
     flySpeed = 60,
-    antiAfk = true,
+    antiAfk = false,
     autoRejoin = false,
     antiStaff = false,
     privateServerCode = env.NtoyScriptPSCode or "",
@@ -935,11 +933,11 @@ controls.autoBarista = createToggle(baristaGroup.Body, "Auto Barista (Full Otoma
     end
 end)
 
-controls.baristaCleanTables = createToggle(baristaGroup.Body, "Auto Clean Meja Kotor", "Otomatis jalan ke Table 1-8 yang kotor dan bersihkan", true, function(v)
+controls.baristaCleanTables = createToggle(baristaGroup.Body, "Auto Clean Meja Kotor", "Otomatis jalan ke Table 1-8 yang kotor dan bersihkan", false, function(v)
     state.baristaCleanTables = v
 end)
 
-controls.baristaRestock = createToggle(baristaGroup.Body, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse saat stok habis", true, function(v)
+controls.baristaRestock = createToggle(baristaGroup.Body, "Auto Restock Warehouse", "Otomatis jalan ke Warehouse saat stok habis", false, function(v)
     state.baristaRestock = v
 end)
 
@@ -947,7 +945,7 @@ controls.baristaNoclipWalk = createToggle(baristaGroup.Body, "Noclip Saat Jalan 
     state.baristaNoclipWalk = v
 end)
 
-controls.baristaAutoTeleport = createToggle(baristaGroup.Body, "Auto Teleport Halus ke Cafe (Jika Jauh)", "Teleport bertahap & halus ke Cafe jika jarak > 220 studs sebelum ambil job", true, function(v)
+controls.baristaAutoTeleport = createToggle(baristaGroup.Body, "Auto Teleport Halus ke Cafe (Jika Jauh)", "Teleport bertahap & halus ke Cafe jika jarak > 220 studs sebelum ambil job", false, function(v)
     state.baristaAutoTeleport = v
 end)
 
@@ -1137,7 +1135,7 @@ vehicleStatusLbl = makeLabel(actionCard, {
 
 -- Settings Page
 local applyAntiAfk
-controls.antiAfk = createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", true, function(v)
+controls.antiAfk = createToggle(settingsPage, "Anti-AFK (Anti Kick 20 Menit)", "Mencegah kick idle 20 menit tanpa service terlarang", false, function(v)
     state.antiAfk = v
     if applyAntiAfk then
         pcall(applyAntiAfk, v)
@@ -1248,9 +1246,9 @@ local DEFAULT_CONFIG = {
     autoBridge = false,
     rideSpeed = 80,
     autoBarista = false,
-    baristaCleanTables = true,
-    baristaRestock = true,
-    baristaAutoTeleport = true,
+    baristaCleanTables = false,
+    baristaRestock = false,
+    baristaAutoTeleport = false,
     baristaNoclipWalk = false,
     baristaWalkSpeed = 16,
     autoCourier = false,
@@ -1260,7 +1258,7 @@ local DEFAULT_CONFIG = {
     noclip = false,
     fly = false,
     flySpeed = 60,
-    antiAfk = true,
+    antiAfk = false,
     autoRejoin = false,
     antiStaff = false,
     privateServerCode = "",
