@@ -2903,7 +2903,11 @@ local function driveToTargetGroundSafe(guideTarget, phase)
         zeroModelPhysics(vehicle, char)
         RunService.Heartbeat:Wait()
     end
-    seat.Anchored = savedSeatAnchor
+    if phase == "pickup" and reason == "arrived" then
+        seat.Anchored = true
+    else
+        seat.Anchored = savedSeatAnchor
+    end
 
     bv:Destroy()
     bg:Destroy()
@@ -2997,18 +3001,20 @@ do
         if type(txt) ~= "string" or txt == "" then return end
         local lt = string.lower(txt)
         -- Abaikan notifikasi verify saat fase pickup / penumpang akan naik
-        if lt:find("penumpang akan naik", 1, true) or lt:find("akan naik", 1, true)
+        if lt:find("penumpang", 1, true) or lt:find("akan naik", 1, true) or lt:find("sebentar lagi", 1, true)
             or lt:find("passenger", 1, true) or lt:find("board", 1, true) or lt:find("hop on", 1, true) then
             return
         end
         if isVerifyRouteMessage(lt) then
+            if not dropoffTrack.startPos then
+                return
+            end
             local char = LocalPlayer.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             local seat = hum and hum.SeatPart
             local missions = workspace:FindFirstChild("ActiveMissions")
             local gt = getActiveGuideTarget(missions)
-            local curPhase = getMissionPhase(getRideGoApp(), gt, seat)
-            if curPhase ~= "dropoff" then
+            if getMissionPhase(getRideGoApp(), gt, seat) ~= "dropoff" then
                 return
             end
             if os.clock() - lastVerifyRespawnAt < 3.0 then return end
@@ -3076,7 +3082,7 @@ local function tryAcceptOrderOverlay(app)
 end
 
 local function waitAtMissionPoint(guideTarget, phase, app, arrivedPos, vehicle, char, seat)
-    local timeout = (phase == "dropoff") and 12.0 or 6.5
+    local timeout = 12.0
     local waitEnd = os.clock() + timeout
     if rideStatusLbl then
         rideStatusLbl.Text = (phase == "dropoff")
