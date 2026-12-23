@@ -5700,6 +5700,17 @@ end)
                 end
             end
 
+            local function findTopGround(xzPos, refY, gp, maxSurfaceY)
+                local origin = Vector3.new(xzPos.X, refY + 40, xzPos.Z)
+                local h = workspace:Raycast(origin, Vector3.new(0, -160, 0), gp)
+                if h and h.Normal.Y >= 0.5 and h.Instance and (h.Instance:IsA("Terrain") or h.Instance.CanCollide) then
+                    if not maxSurfaceY or h.Position.Y <= maxSurfaceY then
+                        return h
+                    end
+                end
+                return findGroundAt(xzPos, refY, gp, 14, 120)
+            end
+
             local seat = hum.SeatPart
             if seat and seat:IsA("VehicleSeat") and not isPassengerSeat(seat) then
                 local vehicle = getVehicleRootModel(seat)
@@ -5755,14 +5766,14 @@ end)
                         local horizDist = flatDiff.Magnitude
 
                         if horizDist <= 8 then
-                            local hit = findGroundAt(targetPos, targetPos.Y, gp, 25, 100)
+                            local hit = findTopGround(targetPos, math.max(curPos.Y, targetPos.Y), gp, targetPos.Y + 12)
                             if not hit then
                                 pcall(function()
                                     LocalPlayer:RequestStreamAroundAsync(targetPos)
                                 end)
-                                hit = findGroundAt(targetPos, targetPos.Y, gp, 25, 100)
+                                hit = findTopGround(targetPos, math.max(curPos.Y, targetPos.Y), gp, targetPos.Y + 12)
                             end
-                            local landY = hit and (hit.Position.Y + clearance + 0.5) or (targetPos.Y + clearance + 0.5)
+                            local landY = hit and (hit.Position.Y + clearance + 1.5) or (targetPos.Y + clearance + 1.5)
                             local dy = landY - curPos.Y
                             if curPos.Y >= landY - 0.3 and math.abs(dy) <= 1.5 then
                                 arrived = true
@@ -5821,13 +5832,11 @@ end)
                     if stepConn then stepConn:Disconnect() end
                     seat.Anchored = true
                     if arrived then
-                        local landHit = findGroundAt(seat.Position, seat.Position.Y, gp, 35, 120)
+                        local landHit = findTopGround(seat.Position, math.max(seat.Position.Y, targetPos.Y), gp, targetPos.Y + 12)
                         if landHit then
-                            local minSafeY = landHit.Position.Y + clearance + 1.2
-                            if seat.Position.Y < minSafeY then
-                                local safePos = Vector3.new(seat.Position.X, minSafeY, seat.Position.Z)
-                                teleportVehicleToSeatPos(vehicle, seat, char, safePos, nil)
-                            end
+                            local minSafeY = landHit.Position.Y + clearance + 1.8
+                            local safePos = Vector3.new(seat.Position.X, math.max(seat.Position.Y, minSafeY), seat.Position.Z)
+                            teleportVehicleToSeatPos(vehicle, seat, char, safePos, nil)
                         end
                     end
                     zeroModelPhysics(vehicle, char)
@@ -5903,14 +5912,14 @@ end)
                 local horizDist = flatDiff.Magnitude
 
                 if horizDist <= 5 then
-                    local hit = findGroundAt(targetPos, targetPos.Y, gp, 25, 100)
+                    local hit = findTopGround(targetPos, math.max(curPos.Y, targetPos.Y), gp, targetPos.Y + 12)
                     if not hit then
                         pcall(function()
                             LocalPlayer:RequestStreamAroundAsync(targetPos)
                         end)
-                        hit = findGroundAt(targetPos, targetPos.Y, gp, 25, 100)
+                        hit = findTopGround(targetPos, math.max(curPos.Y, targetPos.Y), gp, targetPos.Y + 12)
                     end
-                    local landY = hit and (hit.Position.Y + 3.5) or (targetPos.Y + 3.5)
+                    local landY = hit and (hit.Position.Y + 4.0) or (targetPos.Y + 4.0)
                     local dy = landY - curPos.Y
                     if curPos.Y >= landY - 0.3 and math.abs(dy) <= 1.5 then
                         arrived = true
@@ -5968,9 +5977,9 @@ end)
             bv.Velocity = Vector3.zero
             if stepConn then stepConn:Disconnect() end
             if arrived then
-                local landHit = findGroundAt(root.Position, root.Position.Y, gp, 25, 100)
-                if landHit and root.Position.Y < landHit.Position.Y + 3.2 then
-                    local safePos = Vector3.new(root.Position.X, landHit.Position.Y + 3.5, root.Position.Z)
+                local landHit = findTopGround(root.Position, math.max(root.Position.Y, targetPos.Y), gp, targetPos.Y + 12)
+                if landHit and root.Position.Y < landHit.Position.Y + 3.8 then
+                    local safePos = Vector3.new(root.Position.X, landHit.Position.Y + 4.0, root.Position.Z)
                     root.CFrame = CFrame.new(safePos) * root.CFrame.Rotation
                 end
             end
