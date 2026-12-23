@@ -5858,20 +5858,20 @@ end)
                         end)
                         settleHit = findGroundAt(seat.Position, rayRefY, gp, 12, 100)
                     end
-                    if settleHit then
-                        local targetY = settleHit.Position.Y + clearance + 1.0
-                        local alignEnd = os.clock() + 1.0
-                        while state.running and os.clock() < alignEnd do
-                            local dy = targetY - seat.Position.Y
-                            if math.abs(dy) <= 0.35 then
-                                break
-                            end
-                            bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -10, 14), 0)
-                            RunService.Heartbeat:Wait()
+                    local targetY = settleHit and math.max(settleHit.Position.Y + clearance + 1.0, targetPos.Y + clearance) or (targetPos.Y + clearance + 1.0)
+                    local alignEnd = os.clock() + 1.0
+                    while state.running and os.clock() < alignEnd do
+                        local dy = targetY - seat.Position.Y
+                        if math.abs(dy) <= 0.35 then
+                            break
                         end
-                        bv.Velocity = Vector3.zero
-                        teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, targetY, seat.Position.Z))
+                        bv.Velocity = Vector3.new(0, math.clamp(dy * 6, -10, 14), 0)
+                        RunService.Heartbeat:Wait()
                     end
+                    bv.Velocity = Vector3.zero
+                    teleportVehicleToSeatPos(vehicle, seat, char, Vector3.new(seat.Position.X, targetY, seat.Position.Z))
+                    print(string.format("[NtoyScript ESP TP] label=%s arrived=%s settleY=%s targetY=%.1f seatY=%.1f",
+                        tostring(label), tostring(arrived), settleHit and string.format("%.1f", settleHit.Position.Y) or "nil", targetY, seat.Position.Y))
                 end
 
                 if stepConn then stepConn:Disconnect() end
@@ -5886,7 +5886,7 @@ end)
                     end
                 end
 
-                local holdUntil = os.clock() + 0.25
+                local holdUntil = os.clock() + 0.3
                 while state.running and os.clock() < holdUntil do
                     bv.Velocity = Vector3.zero
                     zeroModelPhysics(vehicle, char)
@@ -5896,6 +5896,11 @@ end)
                 bv:Destroy()
                 bg:Destroy()
                 zeroModelPhysics(vehicle, char)
+                local endRoot = char and char:FindFirstChild("HumanoidRootPart")
+                if endRoot and hum and hum.SeatPart ~= seat then
+                    endRoot.CFrame = seat.CFrame + Vector3.new(0, 3.0, 0)
+                    endRoot.AssemblyLinearVelocity = Vector3.zero
+                end
 
                 if statusLbl and espCtx.tpToken == myToken then
                     statusLbl.Text = arrived
